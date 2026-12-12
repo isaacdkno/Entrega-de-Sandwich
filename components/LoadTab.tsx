@@ -113,17 +113,39 @@ export const LoadTab: React.FC<LoadTabProps> = ({ session, onSessionUpdate, refr
     }
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const focusField = (nextId?: string) => (e: React.KeyboardEvent<HTMLInputElement | HTMLSelectElement>) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      e.stopPropagation();
+      if (nextId) {
+        document.getElementById(nextId)?.focus();
+      }
+    }
+  };
+
+  const handleSaveOrder = async () => {
+    if (isSaving) return;
     const cleanId = (formData.id || '').trim();
     const cleanCustomerName = (formData.customerName || '').trim();
-    if (!cleanId || !cleanCustomerName || !formData.pickupTime) {
-      setMessage({ type: 'error', text: 'Campos incompletos (ID, Nombre, Hora).' });
+    if (!cleanId) {
+      setMessage({ type: 'error', text: 'Falta completar el Número de Comanda.' });
+      document.getElementById('comanda-id')?.focus();
+      return;
+    }
+    if (!formData.pickupTime) {
+      setMessage({ type: 'error', text: 'Falta completar la Hora de Retiro.' });
+      document.getElementById('load-pickup-time')?.focus();
+      return;
+    }
+    if (!cleanCustomerName) {
+      setMessage({ type: 'error', text: 'Falta completar el Nombre Completo.' });
+      document.getElementById('load-customer-name')?.focus();
       return;
     }
     const totalSandwiches = (Number(formData.qtyTriples) || 0) + (Number(formData.qtySimples) || 0);
     if (totalSandwiches <= 0) {
       setMessage({ type: 'error', text: 'Debe cargar al menos 1 sándwich (Triple o Simple).' });
+      document.getElementById('load-qty-triples')?.focus();
       return;
     }
     setIsSaving(true);
@@ -242,30 +264,38 @@ export const LoadTab: React.FC<LoadTabProps> = ({ session, onSessionUpdate, refr
                 >
                   <Trash2 size={14} /> ELIMINAR COMANDA
                 </button>
-                <button onClick={handleCancelEdit} className="bg-slate-100 px-4 py-2 rounded-xl text-[9px] font-black text-slate-500 uppercase flex items-center gap-2 hover:bg-slate-200 transition-all">
+                <button type="button" onClick={handleCancelEdit} className="bg-slate-100 px-4 py-2 rounded-xl text-[9px] font-black text-slate-500 uppercase flex items-center gap-2 hover:bg-slate-200 transition-all">
                   <XCircle size={14} /> CANCELAR
                 </button>
               </div>
             )}
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form
+          onSubmit={e => e.preventDefault()}
+          onKeyDown={e => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+            }
+          }}
+          className="space-y-4"
+        >
           {/* Fila 1: Comanda, Fecha, Hora */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-x-6 gap-y-3">
             <div className="space-y-1">
               <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">1. NÚMERO DE COMANDA</label>
-              <input id="comanda-id" type="text" required placeholder="Ej: 0542" className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-2xl font-black text-sm focus:bg-white focus:border-orange-500 outline-none transition-all shadow-sm" value={formData.id || ''} onChange={e => setFormData({...formData, id: e.target.value})} disabled={isSaving} />
+              <input id="comanda-id" type="text" required placeholder="Ej: 0542" className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-2xl font-black text-sm focus:bg-white focus:border-orange-500 outline-none transition-all shadow-sm" value={formData.id || ''} onChange={e => setFormData({...formData, id: e.target.value})} onKeyDown={focusField('load-pickup-time')} disabled={isSaving} />
             </div>
             <div className="space-y-1">
               <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">2. FECHA DE RETIRO</label>
-              <select className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-2xl font-black text-sm outline-none focus:bg-white focus:border-orange-500 transition-all shadow-sm cursor-pointer" value={formData.pickupDate} onChange={e => setFormData({...formData, pickupDate: e.target.value as any})} disabled={isSaving}>
+              <select id="load-pickup-date" className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-2xl font-black text-sm outline-none focus:bg-white focus:border-orange-500 transition-all shadow-sm cursor-pointer" value={formData.pickupDate} onChange={e => setFormData({...formData, pickupDate: e.target.value as any})} onKeyDown={focusField('load-pickup-time')} disabled={isSaving}>
                 {PICKUP_DATES.map(d => <option key={d} value={d}>{d}</option>)}
               </select>
             </div>
             <div className="space-y-1">
               <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">3. HORA DE RETIRO</label>
               <div className="relative">
-                <input type="time" required className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-2xl font-black text-sm outline-none focus:bg-white focus:border-orange-500 transition-all shadow-sm" value={formData.pickupTime || ''} onChange={e => setFormData({...formData, pickupTime: e.target.value})} disabled={isSaving} />
+                <input id="load-pickup-time" type="time" required className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-2xl font-black text-sm outline-none focus:bg-white focus:border-orange-500 transition-all shadow-sm" value={formData.pickupTime || ''} onChange={e => setFormData({...formData, pickupTime: e.target.value})} onKeyDown={focusField('load-customer-name')} disabled={isSaving} />
                 <Clock className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-300" size={16} />
               </div>
               <div className="flex flex-wrap gap-1 pt-0.5">
@@ -288,19 +318,19 @@ export const LoadTab: React.FC<LoadTabProps> = ({ session, onSessionUpdate, refr
           <div className="grid grid-cols-1 md:grid-cols-3 gap-x-6 gap-y-3">
             <div className="space-y-1">
               <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">4. NOMBRE COMPLETO</label>
-              <input type="text" required placeholder="JUAN PÉREZ" className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-2xl font-black uppercase text-sm focus:bg-white focus:border-orange-500 outline-none shadow-sm" value={formData.customerName || ''} onChange={e => setFormData({...formData, customerName: e.target.value.toUpperCase()})} disabled={isSaving} />
+              <input id="load-customer-name" type="text" required placeholder="JUAN PÉREZ" className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-2xl font-black uppercase text-sm focus:bg-white focus:border-orange-500 outline-none shadow-sm" value={formData.customerName || ''} onChange={e => setFormData({...formData, customerName: e.target.value.toUpperCase()})} onKeyDown={focusField('load-address')} disabled={isSaving} />
             </div>
             <div className="space-y-1">
               <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">5. DIRECCIÓN / REPARTO</label>
               <div className="relative">
-                <input type="text" placeholder="Calle, Barrio, Manzana..." className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-2xl font-black text-sm focus:bg-white focus:border-orange-500 outline-none shadow-sm" value={formData.address || ''} onChange={e => setFormData({...formData, address: e.target.value})} disabled={isSaving} />
+                <input id="load-address" type="text" placeholder="Calle, Barrio, Manzana..." className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-2xl font-black text-sm focus:bg-white focus:border-orange-500 outline-none shadow-sm" value={formData.address || ''} onChange={e => setFormData({...formData, address: e.target.value})} onKeyDown={focusField('load-phone')} disabled={isSaving} />
                 <MapPin className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-300" size={16} />
               </div>
             </div>
             <div className="space-y-1">
               <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">6. TELÉFONO DE CONTACTO</label>
               <div className="relative">
-                <input type="tel" placeholder="3816543210" className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-2xl font-black text-sm focus:bg-white focus:border-orange-500 outline-none shadow-sm" value={formData.phone || ''} onChange={e => setFormData({...formData, phone: e.target.value})} disabled={isSaving} />
+                <input id="load-phone" type="tel" placeholder="3816543210" className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-2xl font-black text-sm focus:bg-white focus:border-orange-500 outline-none shadow-sm" value={formData.phone || ''} onChange={e => setFormData({...formData, phone: e.target.value})} onKeyDown={focusField('load-pickup-branch')} disabled={isSaving} />
                 <Phone className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-300" size={16} />
               </div>
             </div>
@@ -310,17 +340,17 @@ export const LoadTab: React.FC<LoadTabProps> = ({ session, onSessionUpdate, refr
           <div className="grid grid-cols-1 md:grid-cols-3 gap-x-6 gap-y-3">
             <div className="space-y-1">
               <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">7. SUCURSAL DE RETIRO</label>
-              <select className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-2xl font-black text-sm outline-none focus:bg-white focus:border-orange-500 shadow-sm cursor-pointer" value={formData.pickupBranch} onChange={e => setFormData({...formData, pickupBranch: e.target.value as any})} disabled={isSaving}>
+              <select id="load-pickup-branch" className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-2xl font-black text-sm outline-none focus:bg-white focus:border-orange-500 shadow-sm cursor-pointer" value={formData.pickupBranch} onChange={e => setFormData({...formData, pickupBranch: e.target.value as any})} onKeyDown={focusField('load-qty-triples')} disabled={isSaving}>
                 {PICKUP_BRANCHES.map(b => <option key={b.value} value={b.value}>{b.label}</option>)}
               </select>
             </div>
             <div className="space-y-1">
                 <label className="text-[10px] font-black text-blue-600 uppercase tracking-widest ml-1 text-center block leading-none mb-1">8A. UNIDADES TRIPLES</label>
-                <input type="number" min="0" className="w-full p-2 bg-blue-50/40 border border-blue-100 rounded-2xl font-black text-2xl text-center text-blue-800 outline-none focus:bg-white focus:border-blue-500 shadow-inner" value={formData.qtyTriples || ''} onChange={e => setFormData({...formData, qtyTriples: parseInt(e.target.value) || 0})} onFocus={e => e.target.select()} onWheel={(e) => e.currentTarget.blur()} disabled={isSaving} />
+                <input id="load-qty-triples" type="number" min="0" className="w-full p-2 bg-blue-50/40 border border-blue-100 rounded-2xl font-black text-2xl text-center text-blue-800 outline-none focus:bg-white focus:border-blue-500 shadow-inner" value={formData.qtyTriples || ''} onChange={e => setFormData({...formData, qtyTriples: parseInt(e.target.value) || 0})} onFocus={e => e.target.select()} onWheel={(e) => e.currentTarget.blur()} onKeyDown={focusField('load-qty-simples')} disabled={isSaving} />
             </div>
             <div className="space-y-1">
                 <label className="text-[10px] font-black text-orange-600 uppercase tracking-widest ml-1 text-center block leading-none mb-1">8B. UNIDADES SIMPLES</label>
-                <input type="number" min="0" className="w-full p-2 bg-orange-50/40 border border-orange-100 rounded-2xl font-black text-2xl text-center text-orange-800 outline-none focus:bg-white focus:border-orange-500 shadow-inner" value={formData.qtySimples || ''} onChange={e => setFormData({...formData, qtySimples: parseInt(e.target.value) || 0})} onFocus={e => e.target.select()} onWheel={(e) => e.currentTarget.blur()} disabled={isSaving} />
+                <input id="load-qty-simples" type="number" min="0" className="w-full p-2 bg-orange-50/40 border border-orange-100 rounded-2xl font-black text-2xl text-center text-orange-800 outline-none focus:bg-white focus:border-orange-500 shadow-inner" value={formData.qtySimples || ''} onChange={e => setFormData({...formData, qtySimples: parseInt(e.target.value) || 0})} onFocus={e => e.target.select()} onWheel={(e) => e.currentTarget.blur()} onKeyDown={focusField('load-payment-status')} disabled={isSaving} />
             </div>
           </div>
 
@@ -328,29 +358,51 @@ export const LoadTab: React.FC<LoadTabProps> = ({ session, onSessionUpdate, refr
           <div className="grid grid-cols-1 md:grid-cols-3 gap-x-6 gap-y-3">
             <div className="space-y-1">
                 <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">9. ESTADO DE PAGO</label>
-                <select className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-2xl font-black text-sm focus:bg-white focus:border-orange-500 outline-none shadow-sm cursor-pointer" value={formData.paymentStatus} onChange={e => setFormData({...formData, paymentStatus: e.target.value as PaymentStatus})} disabled={isSaving}>
+                <select id="load-payment-status" className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-2xl font-black text-sm focus:bg-white focus:border-orange-500 outline-none shadow-sm cursor-pointer" value={formData.paymentStatus} onChange={e => setFormData({...formData, paymentStatus: e.target.value as PaymentStatus})} onKeyDown={focusField('load-deposit')} disabled={isSaving}>
                   {PAYMENT_STATUS_OPTIONS.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
                 </select>
             </div>
             <div className="space-y-1">
                 <label className="text-[10px] font-black text-green-700 uppercase tracking-widest ml-1">10. MONTO DE SEÑA ($)</label>
                 <div className="relative">
-                    <input type="number" min="0" className="w-full py-2.5 pr-2.5 pl-8 bg-slate-50 border border-slate-200 rounded-2xl font-black text-sm text-green-700 outline-none focus:bg-white focus:border-orange-500 shadow-sm" value={depositInput === '0' ? '' : depositInput} onChange={e => { setDepositInput(e.target.value); setFormData({...formData, deposit: parseFloat(e.target.value) || 0}); }} onWheel={(e) => e.currentTarget.blur()} disabled={isSaving} />
+                    <input id="load-deposit" type="number" min="0" className="w-full py-2.5 pr-2.5 pl-8 bg-slate-50 border border-slate-200 rounded-2xl font-black text-sm text-green-700 outline-none focus:bg-white focus:border-orange-500 shadow-sm" value={depositInput === '0' ? '' : depositInput} onChange={e => { setDepositInput(e.target.value); setFormData({...formData, deposit: parseFloat(e.target.value) || 0}); }} onFocus={e => e.target.select()} onWheel={(e) => e.currentTarget.blur()} onKeyDown={focusField('load-notes')} disabled={isSaving} />
                     <span className="absolute left-3 top-1/2 -translate-y-1/2 text-green-600 font-black">$</span>
                 </div>
             </div>
             <div className="space-y-1">
                 <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">11. OBSERVACIONES / NOTAS INTERNAS</label>
                 <div className="relative">
-                    <input type="text" placeholder="Ej: Sin mayonesa, Cliente habitual..." className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-2xl font-black text-sm focus:bg-white focus:border-orange-500 outline-none shadow-sm" value={formData.notes || ''} onChange={e => setFormData({...formData, notes: e.target.value})} disabled={isSaving} />
+                    <input id="load-notes" type="text" placeholder="Ej: Sin mayonesa, Cliente habitual..." className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-2xl font-black text-sm focus:bg-white focus:border-orange-500 outline-none shadow-sm" value={formData.notes || ''} onChange={e => setFormData({...formData, notes: e.target.value})} onKeyDown={focusField()} disabled={isSaving} />
                     <StickyNote className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-300" size={16} />
                 </div>
             </div>
           </div>
 
-          {/* Botón de Guardar Centrado y Grande */}
+          {/* Botón de Guardar Centrado y Grande (solo clic con mouse / pantalla táctil, bloqueado por teclado) */}
           <div className="pt-4 flex flex-col items-center">
-             <button type="submit" disabled={isSaving} className={`w-full max-w-[600px] py-4 rounded-[1.5rem] font-black text-sm tracking-[0.2em] shadow-2xl transition-all flex items-center justify-center gap-3 active:scale-[0.98] disabled:opacity-50 ${isEditing ? 'bg-blue-600 hover:bg-blue-700 text-white shadow-blue-100' : 'bg-orange-600 hover:bg-orange-700 text-white shadow-orange-200'}`}>
+             <button
+               type="button"
+               tabIndex={-1}
+               disabled={isSaving}
+               onClick={e => {
+                 e.currentTarget.blur();
+                 if (e.detail === 0) return;
+                 handleSaveOrder();
+               }}
+               onKeyDown={e => {
+                 if (e.key === 'Enter' || e.key === ' ') {
+                   e.preventDefault();
+                   e.stopPropagation();
+                 }
+               }}
+               onKeyUp={e => {
+                 if (e.key === 'Enter' || e.key === ' ') {
+                   e.preventDefault();
+                   e.stopPropagation();
+                 }
+               }}
+               className={`w-full max-w-[600px] py-4 rounded-[1.5rem] font-black text-sm tracking-[0.2em] shadow-2xl transition-all flex items-center justify-center gap-3 active:scale-[0.98] disabled:opacity-50 ${isEditing ? 'bg-blue-600 hover:bg-blue-700 text-white shadow-blue-100' : 'bg-orange-600 hover:bg-orange-700 text-white shadow-orange-200'}`}
+             >
                 {isSaving ? <Loader2 className="animate-spin" size={20} /> : <Save size={20} />}
                 {isSaving ? 'PROCESANDO...' : (isEditing ? 'GUARDAR CAMBIOS' : 'GUARDAR COMANDA')}
              </button>
