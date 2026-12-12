@@ -10,11 +10,12 @@ interface LoadTabProps {
   onSessionUpdate: (session: UserSession) => void;
   refreshData: () => void;
   selectedDate: string;
+  orders?: Order[];
 }
 
 const QUICK_TIMES = ['12:00', '13:00', '14:00', '20:00', '21:00', '22:00'];
 
-export const LoadTab: React.FC<LoadTabProps> = ({ session, onSessionUpdate, refreshData, selectedDate }) => {
+export const LoadTab: React.FC<LoadTabProps> = ({ session, onSessionUpdate, refreshData, selectedDate, orders = [] }) => {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [showSearchPanel, setShowSearchPanel] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -60,11 +61,15 @@ export const LoadTab: React.FC<LoadTabProps> = ({ session, onSessionUpdate, refr
 
   const handleSearchForEdit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!searchId) return;
+    if (!searchId.trim()) return;
     try {
-      const results = await searchOrders(searchId);
-      if (results.length === 0) setMessage({ type: 'error', text: 'No se encontraron pedidos.' });
-      else setSearchResults(results);
+      const results = await searchOrders(searchId, selectedDate, orders);
+      if (results.length === 0) {
+        setSearchResults([]);
+        setMessage({ type: 'error', text: 'No se encontraron pedidos.' });
+      } else {
+        setSearchResults(results);
+      }
     } catch {
       setMessage({ type: 'error', text: 'Error de red.' });
     }
@@ -110,7 +115,9 @@ export const LoadTab: React.FC<LoadTabProps> = ({ session, onSessionUpdate, refr
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.id || !formData.customerName || !formData.pickupTime) {
+    const cleanId = (formData.id || '').trim();
+    const cleanCustomerName = (formData.customerName || '').trim();
+    if (!cleanId || !cleanCustomerName || !formData.pickupTime) {
       setMessage({ type: 'error', text: 'Campos incompletos (ID, Nombre, Hora).' });
       return;
     }
@@ -123,7 +130,8 @@ export const LoadTab: React.FC<LoadTabProps> = ({ session, onSessionUpdate, refr
     try {
       const newOrder: Order = {
         ...formData,
-        id: formData.id!,
+        id: cleanId,
+        customerName: cleanCustomerName,
         qtyTriples: Number(formData.qtyTriples),
         qtySimples: Number(formData.qtySimples),
         deposit: parseFloat(depositInput) || 0,
@@ -137,7 +145,19 @@ export const LoadTab: React.FC<LoadTabProps> = ({ session, onSessionUpdate, refr
       refreshData();
       if (isEditing) handleCancelEdit();
       else {
-        setFormData(prev => ({ ...prev, id: '', customerName: '', phone: '', address: '', notes: '', pickupTime: '', qtyTriples: 0, qtySimples: 0, deposit: 0 }));
+        setFormData(prev => ({
+          ...prev,
+          id: '',
+          customerName: '',
+          phone: '',
+          address: '',
+          notes: '',
+          pickupTime: '',
+          qtyTriples: 0,
+          qtySimples: 0,
+          deposit: 0,
+          paymentStatus: PaymentStatus.UNPAID,
+        }));
         setDepositInput('0');
         document.getElementById('comanda-id')?.focus();
       }
@@ -181,13 +201,24 @@ export const LoadTab: React.FC<LoadTabProps> = ({ session, onSessionUpdate, refr
             <button type="submit" className="bg-blue-600 text-white px-5 py-2 rounded-xl font-black text-[10px] uppercase shadow-md active:scale-95 transition-all">BUSCAR</button>
           </form>
           {searchResults.length > 0 && (
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-2 max-h-[100px] overflow-y-auto custom-scrollbar">
-              {searchResults.map(r => (
-                <div key={r.id} className="bg-white rounded-lg p-2 border border-blue-100 flex justify-between items-center shadow-sm">
-                  <div className="truncate"><span className="font-black text-slate-900 text-[11px]">#{r.id}</span> <span className="text-[9px] text-slate-500 uppercase ml-1">{r.customerName}</span></div>
-                  <button onClick={() => loadOrderForEdit(r)} className="bg-blue-600 text-white p-1.5 rounded-lg hover:bg-blue-700"><Edit3 size={14} /></button>
-                </div>
-              ))}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-2 max-h-[220px] overflow-y-auto custom-scrollbar">
+              {searchResults.map(r => {
+                const isOtherDate = r.pickupDate !== selectedDate;
+                return (
+                  <div key={r.id} className="bg-white rounded-lg p-2 border border-blue-100 flex justify-between items-center gap-2 shadow-sm">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-black text-slate-900 text-[11px]">#{r.id}</span>
+                        <span className={`text-[9px] px-1.5 py-0.5 rounded font-black ${isOtherDate ? 'bg-amber-100 text-amber-800 border border-amber-200' : 'bg-slate-100 text-slate-600'}`}>
+                          {r.pickupDate}
+                        </span>
+                      </div>
+                      <p className="text-[9px] text-slate-500 uppercase truncate mt-0.5">{r.customerName}</p>
+                    </div>
+                    <button onClick={() => loadOrderForEdit(r)} className="bg-blue-600 text-white p-1.5 rounded-lg hover:bg-blue-700 shrink-0"><Edit3 size={14} /></button>
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>

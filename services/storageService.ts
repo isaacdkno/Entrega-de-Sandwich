@@ -2,6 +2,13 @@
 import { Order, OrderStatus, UserSession, UserRole, AppUser, PaymentStatus } from '../types';
 import { STORAGE_KEY_SESSION } from '../constants';
 import { supabase, isSupabaseConfigured } from './client';
+import {
+  normalizeSearchText,
+  stripLeadingZeros,
+  isExactOrderIdMatch,
+  matchesOrderId,
+  matchesOrderSearch,
+} from './searchUtils';
 
 // --- Session (Keeps using LocalStorage for simplicity) ---
 export const getSession = (): UserSession | null => {
@@ -196,40 +203,146 @@ export const getOrders = async (dateFilter?: string): Promise<Order[]> => {
   return allOrders.map(mapFromDb);
 };
 
-export const searchOrders = async (term: string): Promise<Order[]> => {
+export const searchOrders = async (
+  term: string,
+  preferredDate?: string,
+  localOrders: Order[] = []
+): Promise<Order[]> => {
   if (!isSupabaseConfigured()) return [];
-  const safeTerm = term.replace(/[,()*\\]/g, ' ').trim();
-  if (!safeTerm) return [];
-  const { data, error } = await supabase
-    .from('orders')
-    .select('*')
-    .or(`id.ilike.%${safeTerm}%,customer_name.ilike.%${safeTerm}%,phone.ilike.%${safeTerm}%,address.ilike.%${safeTerm}%`)
-    .order('created_at', { ascending: false })
-    .order('id', { ascending: true })
-    .limit(50);
-  if (error) throw error;
-  return (data || []).map(mapFromDb);
+  const safeTerm = term.replace(/[,()*\\"]/g, ' ').replace(/\s+/g, ' ').trim();
+  const cleanNoHash = safeTerm.replace(/^#+/, '').trim();
+  if (!cleanNoHash) return [];
+
+  const strippedZeroTerm = stripLeadingZeros(cleanNoHash);
+  const normAlphaTerm = normalizeSearchText(cleanNoHash);
+
+  // 1. Consulta prioritaria por ID de comanda (evita que teléfonos con 381... desplacen a la comanda)
+  const idFilters = new Set<string>([
+    `id.eq.${cleanNoHash}`,
+    `id.ilike.%${cleanNoHash}%`,
+  ]);
+  if (strippedZeroTerm && strippedZeroTerm !== cleanNoHash) {
+    idFilters.add(`id.eq.${strippedZeroTerm}`);
+    idFilters.add(`id.ilike.%${strippedZeroTerm}%`);
+  }
+
+  // 2. Consulta general por cliente, dirección y teléfono
+  const textTerms = Array.from(new Set([cleanNoHash, normAlphaTerm].filter(Boolean)));
+  const textFilters: string[] = [];
+  for (const t of textTerms) {
+    textFilters.push(
+      `customer_name.ilike.%${t}%`,
+      `address.ilike.%${t}%`,
+      `phone.ilike.%${t}%`
+    );
+  }
+
+  const [idRes, textRes] = await Promise.all([
+    supabase
+      .from('orders')
+      .select('*')
+      .or(Array.from(idFilters).join(','))
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: true })
+      .limit(50),
+    supabase
+      .from('orders')
+      .select('*')
+      .or(textFilters.join(','))
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: true })
+      .limit(100),
+  ]);
+
+  if (idRes.error) throw idRes.error;
+  if (textRes.error) throw textRes.error;
+
+  const mergedMap = new Map<string, Order>();
+
+  // Incluir coincidencias en memoria (soporta tildes en BD: GÓMEZ <-> GOMEZ)
+  for (const localOrder of localOrders) {
+    if (matchesOrderSearch(localOrder, cleanNoHash, { includePhone: true })) {
+      mergedMap.set(localOrder.id, localOrder);
+    }
+  }
+
+  for (const row of idRes.data || []) {
+    const mapped = mapFromDb(row);
+    mergedMap.set(mapped.id, mapped);
+  }
+
+  for (const row of textRes.data || []) {
+    const mapped = mapFromDb(row);
+    if (!mergedMap.has(mapped.id)) {
+      mergedMap.set(mapped.id, mapped);
+    }
+  }
+
+  return Array.from(mergedMap.values()).sort((a, b) => {
+    const aExact = isExactOrderIdMatch(a.id, cleanNoHash) ? 1 : 0;
+    const bExact = isExactOrderIdMatch(b.id, cleanNoHash) ? 1 : 0;
+    if (aExact !== bExact) return bExact - aExact;
+
+    if (preferredDate) {
+      const aPref = a.pickupDate === preferredDate ? 1 : 0;
+      const bPref = b.pickupDate === preferredDate ? 1 : 0;
+      if (aPref !== bPref) return bPref - aPref;
+    }
+
+    const aIdMatch = matchesOrderId(a.id, cleanNoHash) ? 1 : 0;
+    const bIdMatch = matchesOrderId(b.id, cleanNoHash) ? 1 : 0;
+    if (aIdMatch !== bIdMatch) return bIdMatch - aIdMatch;
+
+    return 0;
+  });
 };
 
 export const saveOrder = async (order: Order, isUpdate: boolean = false, oldId?: string): Promise<void> => {
   if (!isSupabaseConfigured()) throw new Error("Base de datos no conectada");
-  const dbData = mapToDb(order);
+  const normalizedOrder: Order = {
+    ...order,
+    id: order.id.trim(),
+    customerName: order.customerName.trim(),
+  };
+  const dbData = mapToDb(normalizedOrder);
 
   try {
-    if (isUpdate && oldId && oldId !== order.id) {
-      const { data: collision } = await supabase.from('orders').select('id').eq('id', order.id).single();
-      if (collision) throw new Error(`El ID #${order.id} ya existe.`);
-      const { error } = await supabase.from('orders').update(dbData).eq('id', oldId);
+    if (isUpdate && oldId) {
+      const cleanOldId = oldId.trim();
+      if (cleanOldId !== normalizedOrder.id) {
+        const { data: collision, error: checkError } = await supabase
+          .from('orders')
+          .select('id, pickup_date')
+          .eq('id', normalizedOrder.id)
+          .maybeSingle();
+        if (checkError) throw checkError;
+        if (collision) {
+          const dateHint = collision.pickup_date ? ` (fecha ${collision.pickup_date})` : '';
+          throw new Error(`El ID #${normalizedOrder.id} ya existe${dateHint}.`);
+        }
+      }
+
+      // Actualizar solo campos administrativos para no borrar ubicación/estado cargados en fábrica
+      const { location: _loc, package_count: _pkg, status: _st, delivered_at: _del, ...editableFields } = dbData;
+      const { error } = await supabase.from('orders').update(editableFields).eq('id', cleanOldId);
       if (error) throw error;
       return;
     }
 
     if (!isUpdate) {
-      const { data: existing } = await supabase.from('orders').select('id').eq('id', order.id).single();
-      if (existing) throw new Error(`La comanda #${order.id} YA EXISTE.`);
+      const { data: existing, error: existingError } = await supabase
+        .from('orders')
+        .select('id, pickup_date')
+        .eq('id', normalizedOrder.id)
+        .maybeSingle();
+      if (existingError) throw existingError;
+      if (existing) {
+        const dateHint = existing.pickup_date ? ` (cargada en fecha ${existing.pickup_date})` : '';
+        throw new Error(`La comanda #${normalizedOrder.id} YA EXISTE${dateHint}.`);
+      }
     }
 
-    let result = await supabase.from('orders').upsert(dbData);
+    const result = await supabase.from('orders').upsert(dbData);
     if (result.error) throw result.error;
   } catch (error: any) {
     console.error('Save Error:', error);
@@ -272,7 +385,8 @@ export const markOrderDelivered = async (id: string): Promise<void> => {
 
 export const deleteOrder = async (id: string): Promise<void> => {
     if (!isSupabaseConfigured()) return;
-    await supabase.from('orders').delete().eq('id', id);
+    const { error } = await supabase.from('orders').delete().eq('id', id.trim());
+    if (error) throw error;
 };
 
 export const deleteAllOrders = async (): Promise<void> => {

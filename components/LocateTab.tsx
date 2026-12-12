@@ -1,17 +1,19 @@
 
-import React, { useState, useMemo } from 'react';
-import { Order, ProductionBranch } from '../types';
-import { updateOrderLocation } from '../services/storageService';
+import React, { useState, useMemo, useEffect } from 'react';
+import { Order, OrderStatus, ProductionBranch } from '../types';
+import { updateOrderLocation, searchOrders } from '../services/storageService';
+import { matchesOrderSearch, isExactOrderIdMatch } from '../services/searchUtils';
 import { PRODUCTION_BRANCHES } from '../constants';
-import { MapPin, Search, Loader2, Package, Edit3, ArrowLeft, RefreshCw, Factory, Filter, Keyboard } from 'lucide-react';
+import { MapPin, Search, Loader2, Package, Edit3, ArrowLeft, RefreshCw, Factory, Filter, Keyboard, Calendar } from 'lucide-react';
 
 interface LocateTabProps {
   orders: Order[];
   refreshData: () => void;
   selectedDate: string;
+  onSelectDate?: (date: string) => void;
 }
 
-export const LocateTab: React.FC<LocateTabProps> = ({ orders, refreshData, selectedDate }) => {
+export const LocateTab: React.FC<LocateTabProps> = ({ orders, refreshData, selectedDate, onSelectDate }) => {
   const [mode, setMode] = useState<'locate' | 'edit'>('locate');
   const [searchTerm, setSearchTerm] = useState('');
   const [filterFactory, setFilterFactory] = useState<string>('ALL');
@@ -20,6 +22,25 @@ export const LocateTab: React.FC<LocateTabProps> = ({ orders, refreshData, selec
 
   const [locationInputs, setLocationInputs] = useState<Record<string, string>>({});
   const [packageInputs, setPackageInputs] = useState<Record<string, string>>({});
+  const [crossDateResults, setCrossDateResults] = useState<Order[] | null>(null);
+  const [isSearchingOtherDates, setIsSearchingOtherDates] = useState(false);
+
+  useEffect(() => {
+    setCrossDateResults(null);
+  }, [searchTerm, selectedDate]);
+
+  const handleSearchOtherDates = async () => {
+    if (!searchTerm.trim()) return;
+    setIsSearchingOtherDates(true);
+    try {
+      const found = await searchOrders(searchTerm, selectedDate, orders);
+      setCrossDateResults(found.filter(o => o.pickupDate !== selectedDate));
+    } catch {
+      setCrossDateResults([]);
+    } finally {
+      setIsSearchingOtherDates(false);
+    }
+  };
 
   const handleManualRefresh = async () => {
     setIsRefreshing(true);
@@ -42,27 +63,51 @@ export const LocateTab: React.FC<LocateTabProps> = ({ orders, refreshData, selec
   }, [orders, selectedDate, filterFactory]);
 
   const filteredOrders = useMemo(() => {
-    const q = searchTerm.toLowerCase().trim();
-    
+    const q = searchTerm.trim();
+
     // Si no hay búsqueda, no mostramos nada por defecto (filtro pedido por el usuario)
     if (!q) return [];
-    
-    return orders.filter(o => {
+
+    return orders
+      .filter(o => {
         if (o.pickupDate !== selectedDate) return false;
-        if (o.status === 'Entregado') return false;
+        if (o.status === OrderStatus.DELIVERED) return false;
         if (filterFactory !== 'ALL' && o.originBranch !== filterFactory) return false;
 
         const hasLoc = !!(o.location && o.location.trim() !== '');
         if (mode === 'locate' && hasLoc) return false;
         if (mode === 'edit' && !hasLoc) return false;
 
-        return (
-          o.id.toLowerCase().includes(q) ||
-          o.customerName.toLowerCase().includes(q) ||
-          o.address.toLowerCase().includes(q)
-        );
-    });
+        return matchesOrderSearch(o, q, { includePhone: true });
+      })
+      .sort((a, b) => {
+        const aExact = isExactOrderIdMatch(a.id, q) ? 1 : 0;
+        const bExact = isExactOrderIdMatch(b.id, q) ? 1 : 0;
+        return bExact - aExact;
+      });
   }, [orders, searchTerm, mode, filterFactory, selectedDate]);
+
+  const hiddenDiagnostics = useMemo(() => {
+    const q = searchTerm.trim();
+    if (!q || filteredOrders.length > 0) return null;
+
+    const sameDateMatches = orders.filter(
+      o => o.pickupDate === selectedDate && matchesOrderSearch(o, q, { includePhone: true })
+    );
+
+    const alreadyLocated = sameDateMatches.filter(
+      o => o.status !== OrderStatus.DELIVERED && !!(o.location && o.location.trim() !== '') && (filterFactory === 'ALL' || o.originBranch === filterFactory)
+    );
+    const unlocatedInEdit = sameDateMatches.filter(
+      o => o.status !== OrderStatus.DELIVERED && !(o.location && o.location.trim() !== '') && (filterFactory === 'ALL' || o.originBranch === filterFactory)
+    );
+    const inOtherFactory = sameDateMatches.filter(
+      o => filterFactory !== 'ALL' && o.originBranch !== filterFactory && o.status !== OrderStatus.DELIVERED
+    );
+    const alreadyDelivered = sameDateMatches.filter(o => o.status === OrderStatus.DELIVERED);
+
+    return { alreadyLocated, unlocatedInEdit, inOtherFactory, alreadyDelivered };
+  }, [orders, searchTerm, filteredOrders.length, selectedDate, filterFactory]);
 
   const handleSaveLocation = async (id: string) => {
     const order = orders.find(o => o.id === id);
@@ -237,9 +282,90 @@ export const LocateTab: React.FC<LocateTabProps> = ({ orders, refreshData, selec
                  </div>
              </div>
           ) : filteredOrders.length === 0 ? (
-             <div className="text-center py-16 bg-white rounded-2xl border border-slate-200 text-slate-400 flex flex-col items-center gap-3 shadow-sm">
-                 <Package size={48} className="opacity-10" />
-                 <p className="font-bold text-slate-500 uppercase text-xs tracking-tighter">No se encontraron coincidencias</p>
+             <div className="text-center py-12 px-4 bg-white rounded-2xl border border-slate-200 text-slate-500 flex flex-col items-center gap-3 shadow-sm">
+                 <Package size={44} className="opacity-15" />
+                 <p className="font-bold text-slate-600 uppercase text-xs tracking-tighter">
+                   No hay coincidencias en {mode === 'locate' ? 'Pendientes' : 'Ubicados'} ({selectedDate})
+                 </p>
+
+                 {hiddenDiagnostics && (
+                   <div className="flex flex-col items-center gap-2 w-full max-w-md">
+                     {mode === 'locate' && hiddenDiagnostics.alreadyLocated.length > 0 && (
+                       <button
+                         type="button"
+                         onClick={() => setMode('edit')}
+                         className="bg-blue-50 text-blue-700 border border-blue-200 px-4 py-2 rounded-xl text-xs font-black uppercase hover:bg-blue-100 transition-all"
+                       >
+                         Ya ubicado ({hiddenDiagnostics.alreadyLocated.map(o => `#${o.id} → ${o.location}`).slice(0, 3).join(', ')}) • Ver Ubicados
+                       </button>
+                     )}
+                     {mode === 'edit' && hiddenDiagnostics.unlocatedInEdit.length > 0 && (
+                       <button
+                         type="button"
+                         onClick={() => setMode('locate')}
+                         className="bg-orange-50 text-orange-700 border border-orange-200 px-4 py-2 rounded-xl text-xs font-black uppercase hover:bg-orange-100 transition-all"
+                       >
+                         Encontrado sin ubicar ({hiddenDiagnostics.unlocatedInEdit.length}) • Ir a Ubicar Pendientes
+                       </button>
+                     )}
+                     {hiddenDiagnostics.inOtherFactory.length > 0 && (
+                       <button
+                         type="button"
+                         onClick={() => setFilterFactory('ALL')}
+                         className="bg-purple-50 text-purple-700 border border-purple-200 px-4 py-2 rounded-xl text-xs font-black uppercase hover:bg-purple-100 transition-all"
+                       >
+                         Hay {hiddenDiagnostics.inOtherFactory.length} pedido(s) en otra fábrica • Mostrar Todas
+                       </button>
+                     )}
+                     {hiddenDiagnostics.alreadyDelivered.length > 0 && (
+                       <div className="bg-teal-50 text-teal-700 border border-teal-200 px-4 py-2 rounded-xl text-xs font-black uppercase">
+                         Ya entregado: {hiddenDiagnostics.alreadyDelivered.map(o => `#${o.id} (${o.customerName})`).slice(0, 2).join(', ')}
+                       </div>
+                     )}
+                   </div>
+                 )}
+
+                 <button
+                   type="button"
+                   onClick={handleSearchOtherDates}
+                   disabled={isSearchingOtherDates}
+                   className="mt-1 inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-black uppercase transition-all"
+                 >
+                   {isSearchingOtherDates ? <Loader2 size={14} className="animate-spin" /> : <Calendar size={14} />}
+                   Buscar "{searchTerm.trim()}" en otras fechas
+                 </button>
+
+                 {crossDateResults !== null && (
+                   <div className="w-full max-w-md mt-1 space-y-1.5 text-left">
+                     {crossDateResults.length === 0 ? (
+                       <p className="text-center text-[11px] font-bold text-slate-400 uppercase">
+                         Tampoco figura cargado en otras fechas.
+                       </p>
+                     ) : (
+                       crossDateResults.slice(0, 5).map(other => (
+                         <div key={other.id} className="bg-amber-50 border border-amber-200 rounded-xl p-2.5 flex items-center justify-between gap-2">
+                           <div className="min-w-0">
+                             <p className="text-xs font-black text-amber-900 truncate">
+                               #{other.id} • {other.customerName}
+                             </p>
+                             <p className="text-[10px] font-bold text-amber-700 uppercase">
+                               Cargado en fecha: {other.pickupDate} ({other.status})
+                             </p>
+                           </div>
+                           {onSelectDate && (
+                             <button
+                               type="button"
+                               onClick={() => onSelectDate(other.pickupDate)}
+                               className="shrink-0 bg-amber-600 hover:bg-amber-700 text-white px-3 py-1.5 rounded-lg text-[10px] font-black uppercase"
+                             >
+                               Ir a {other.pickupDate}
+                             </button>
+                           )}
+                         </div>
+                       ))
+                     )}
+                   </div>
+                 )}
              </div>
           ) : (
              filteredOrders.map(order => renderCard(order))

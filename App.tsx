@@ -10,13 +10,13 @@ import { StatsTab } from './components/StatsTab';
 import { UserManagementTab } from './components/UserManagementTab';
 import { getSession, saveSession, clearSession, getOrders, updateUserActivity, verifyUserRole } from './services/storageService';
 import { supabase, isSupabaseConfigured } from './services/client';
-import { PICKUP_DATES } from './constants';
+import { PICKUP_DATES, getInitialPickupDate, saveSelectedPickupDate } from './constants';
 import { LogOut, AlertTriangle, Lock, WifiOff, Menu, Calendar } from 'lucide-react';
 
 const App: React.FC = () => {
   const [session, setSession] = useState<UserSession | null>(null);
   const [activeTab, setActiveTab] = useState('carga');
-  const [globalDate, setGlobalDate] = useState(PICKUP_DATES[0]);
+  const [globalDate, setGlobalDate] = useState<string>(() => getInitialPickupDate());
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(false);
   const [configError, setConfigError] = useState(false);
@@ -42,6 +42,7 @@ const App: React.FC = () => {
 
   const handleDateChange = (newDate: string) => {
     setGlobalDate(newDate);
+    saveSelectedPickupDate(newDate);
   };
 
   const canAccessTab = (role: UserRole, tabId: string, email: string) => {
@@ -231,13 +232,13 @@ const App: React.FC = () => {
 
         <main className="flex-1 overflow-x-hidden pt-4 pb-24 sm:pb-8 container mx-auto px-4 max-w-6xl">
           {activeTab === 'carga' && canAccessTab(session.role, 'carga', session.email) && (
-            <LoadTab session={session} onSessionUpdate={setSession} refreshData={refreshOrders} selectedDate={globalDate} />
+            <LoadTab session={session} onSessionUpdate={setSession} refreshData={refreshOrders} selectedDate={globalDate} orders={orders} />
           )}
           {activeTab === 'ubicar' && canAccessTab(session.role, 'ubicar', session.email) && (
-            <LocateTab orders={orders} refreshData={refreshOrders} selectedDate={globalDate} />
+            <LocateTab orders={orders} refreshData={refreshOrders} selectedDate={globalDate} onSelectDate={handleDateChange} />
           )}
           {activeTab === 'entregar' && canAccessTab(session.role, 'entregar', session.email) && (
-            <DeliverTab orders={orders} refreshData={refreshOrders} selectedDate={globalDate} />
+            <DeliverTab orders={orders} refreshData={refreshOrders} selectedDate={globalDate} onSelectDate={handleDateChange} />
           )}
           {activeTab === 'estadisticas' && canAccessTab(session.role, 'estadisticas', session.email) && (
             <StatsTab orders={orders} selectedDate={globalDate} />
