@@ -8,7 +8,7 @@ import { LocateTab } from './components/LocateTab';
 import { DeliverTab } from './components/DeliverTab';
 import { StatsTab } from './components/StatsTab';
 import { UserManagementTab } from './components/UserManagementTab';
-import { getSession, saveSession, clearSession, getOrders, updateUserActivity, verifyUserRole } from './services/storageService';
+import { getSession, saveSession, clearSession, getOrders, updateUserActivity, getUserAccessProfile } from './services/storageService';
 import { supabase, isSupabaseConfigured } from './services/client';
 import { PICKUP_DATES, getInitialPickupDate, saveSelectedPickupDate } from './constants';
 import { LogOut, AlertTriangle, Lock, WifiOff, Menu, Calendar } from 'lucide-react';
@@ -45,8 +45,9 @@ const App: React.FC = () => {
     saveSelectedPickupDate(newDate);
   };
 
-  const canAccessTab = (role: UserRole, tabId: string, email: string) => {
-     if (tabId === 'usuarios') return email.toLowerCase() === 'isaacgomez78@gmail.com';
+  const canAccessTab = (role: UserRole, tabId: string) => {
+     if (role === UserRole.SUPERUSER) return true;
+     if (tabId === 'usuarios') return false;
      if (role === UserRole.ADMIN) return true;
      if (role === UserRole.OPERATOR && ['carga', 'ubicar', 'entregar'].includes(tabId)) return true;
      if (role === UserRole.CARGADOR && tabId === 'carga') return true;
@@ -79,8 +80,27 @@ const App: React.FC = () => {
   useEffect(() => {
     if (session?.email) {
       updateUserActivity(session.email);
-      const interval = setInterval(() => {
-        updateUserActivity(session.email);
+      const interval = setInterval(async () => {
+        const profile = await getUserAccessProfile(session.email);
+        if (profile && profile.role !== UserRole.PENDING) {
+          setSession(prev => {
+            if (!prev) return prev;
+            const nextBranch =
+              profile.role === UserRole.SUPERUSER
+                ? prev.currentProductionBranch
+                : profile.productionBranch;
+            if (prev.role === profile.role && prev.currentProductionBranch === nextBranch) {
+              return prev;
+            }
+            const updated: UserSession = {
+              ...prev,
+              role: profile.role,
+              currentProductionBranch: nextBranch,
+            };
+            saveSession(updated);
+            return updated;
+          });
+        }
       }, 300000); 
       return () => clearInterval(interval);
     }
@@ -115,8 +135,8 @@ const App: React.FC = () => {
         return;
       }
 
-      const role = await verifyUserRole(authEmail);
-      if (!role || role === UserRole.PENDING) {
+      const profile = await getUserAccessProfile(authEmail);
+      if (!profile || profile.role === UserRole.PENDING) {
         await supabase.auth.signOut();
         clearSession();
         if (isMounted) setSession(null);
@@ -126,13 +146,16 @@ const App: React.FC = () => {
       const storedSession = getSession();
       const restoredSession: UserSession = {
         email: authEmail,
-        role,
-        currentProductionBranch: storedSession?.currentProductionBranch || ProductionBranch.CENTRAL,
+        role: profile.role,
+        currentProductionBranch:
+          profile.role === UserRole.SUPERUSER
+            ? (storedSession?.currentProductionBranch || profile.productionBranch || ProductionBranch.CENTRAL)
+            : profile.productionBranch,
       };
       saveSession(restoredSession);
       if (isMounted) {
         setSession(restoredSession);
-        setActiveTab(getDefaultTabForRole(role));
+        setActiveTab(getDefaultTabForRole(profile.role));
       }
     };
 
@@ -196,7 +219,9 @@ const App: React.FC = () => {
           </div>
           <div>
             <h1 className="font-black text-sm sm:text-lg tracking-tight leading-none">SÁNDWICH PRO</h1>
-            <p className="text-[10px] text-orange-400 font-bold uppercase tracking-widest">{session.role}</p>
+            <p className="text-[10px] text-orange-400 font-bold uppercase tracking-widest">
+              {session.role} • {session.role === UserRole.SUPERUSER ? 'Todas las Fábricas' : `Fábrica ${session.currentProductionBranch}`}
+            </p>
           </div>
         </div>
 
@@ -231,23 +256,32 @@ const App: React.FC = () => {
         />
 
         <main className="flex-1 overflow-x-hidden pt-4 pb-24 sm:pb-8 container mx-auto px-4 max-w-6xl">
-          {activeTab === 'carga' && canAccessTab(session.role, 'carga', session.email) && (
-            <LoadTab session={session} onSessionUpdate={setSession} refreshData={refreshOrders} selectedDate={globalDate} orders={orders} />
+          {activeTab === 'carga' && canAccessTab(session.role, 'carga') && (
+            <LoadTab
+              session={session}
+              onSessionUpdate={(updated) => {
+                setSession(updated);
+                saveSession(updated);
+              }}
+              refreshData={refreshOrders}
+              selectedDate={globalDate}
+              orders={orders}
+            />
           )}
-          {activeTab === 'ubicar' && canAccessTab(session.role, 'ubicar', session.email) && (
-            <LocateTab orders={orders} refreshData={refreshOrders} selectedDate={globalDate} onSelectDate={handleDateChange} />
+          {activeTab === 'ubicar' && canAccessTab(session.role, 'ubicar') && (
+            <LocateTab session={session} orders={orders} refreshData={refreshOrders} selectedDate={globalDate} onSelectDate={handleDateChange} />
           )}
-          {activeTab === 'entregar' && canAccessTab(session.role, 'entregar', session.email) && (
-            <DeliverTab orders={orders} refreshData={refreshOrders} selectedDate={globalDate} onSelectDate={handleDateChange} />
+          {activeTab === 'entregar' && canAccessTab(session.role, 'entregar') && (
+            <DeliverTab session={session} orders={orders} refreshData={refreshOrders} selectedDate={globalDate} onSelectDate={handleDateChange} />
           )}
-          {activeTab === 'estadisticas' && canAccessTab(session.role, 'estadisticas', session.email) && (
-            <StatsTab orders={orders} selectedDate={globalDate} />
+          {activeTab === 'estadisticas' && canAccessTab(session.role, 'estadisticas') && (
+            <StatsTab session={session} orders={orders} selectedDate={globalDate} />
           )}
-          {activeTab === 'usuarios' && canAccessTab(session.role, 'usuarios', session.email) && (
+          {activeTab === 'usuarios' && canAccessTab(session.role, 'usuarios') && (
             <UserManagementTab currentUserSession={session} />
           )}
 
-          {!canAccessTab(session.role, activeTab, session.email) && (
+          {!canAccessTab(session.role, activeTab) && (
               <div className="flex flex-col items-center justify-center pt-20 text-slate-400">
                   <Lock size={64} className="mb-4 opacity-20" />
                   <h2 className="text-xl font-bold">Acceso Restringido</h2>

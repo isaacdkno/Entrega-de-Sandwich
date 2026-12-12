@@ -27,6 +27,7 @@ export enum PaymentStatus {
 }
 
 export enum UserRole {
+  SUPERUSER = 'Superusuario',
   ADMIN = 'Administrador',
   CARGADOR = 'Cargador',
   UBICADOR = 'Ubicador',
@@ -40,6 +41,7 @@ export interface AppUser {
   email: string;
   role: UserRole;
   name: string;
+  productionBranch: ProductionBranch;
   lastActive?: string; // ISO Date string
 }
 

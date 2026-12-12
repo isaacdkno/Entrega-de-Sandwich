@@ -1,5 +1,5 @@
 
-import { Order, OrderStatus, UserSession, UserRole, AppUser, PaymentStatus } from '../types';
+import { Order, OrderStatus, UserSession, UserRole, AppUser, PaymentStatus, ProductionBranch } from '../types';
 import { STORAGE_KEY_SESSION } from '../constants';
 import { supabase, isSupabaseConfigured } from './client';
 import {
@@ -43,51 +43,122 @@ export const updateUserActivity = async (email: string): Promise<void> => {
   }
 };
 
-export const verifyUserRole = async (email: string): Promise<UserRole | null> => {
+const BOOTSTRAP_SUPERUSER_EMAIL = 'isaacgomez78@gmail.com';
+const ROLE_BRANCH_SEPARATOR = '::';
+
+const isValidUserRole = (val?: string | null): val is UserRole =>
+  Boolean(val && (Object.values(UserRole) as string[]).includes(val));
+
+export const isValidProductionBranch = (val?: string | null): val is ProductionBranch =>
+  Boolean(val && (Object.values(ProductionBranch) as string[]).includes(val));
+
+const formatRoleWithBranch = (
+  role: UserRole,
+  branch: ProductionBranch = ProductionBranch.CENTRAL
+): string => `${role}${ROLE_BRANCH_SEPARATOR}${branch}`;
+
+const parseUserRoleAndBranch = (
+  rawRole?: string | null,
+  rawBranch?: string | null,
+  email?: string
+): { role: UserRole; productionBranch: ProductionBranch; needsBootstrapUpgrade: boolean } => {
+  const cleanEmail = (email || '').trim().toLowerCase();
+  const [rolePart, branchPart] = (rawRole || '').split(ROLE_BRANCH_SEPARATOR);
+
+  const resolvedBranch: ProductionBranch = isValidProductionBranch(rawBranch)
+    ? rawBranch
+    : isValidProductionBranch(branchPart)
+      ? branchPart
+      : ProductionBranch.CENTRAL;
+
+  if (cleanEmail === BOOTSTRAP_SUPERUSER_EMAIL && rawRole === UserRole.ADMIN) {
+    return {
+      role: UserRole.SUPERUSER,
+      productionBranch: resolvedBranch,
+      needsBootstrapUpgrade: true,
+    };
+  }
+
+  return {
+    role: isValidUserRole(rolePart) ? rolePart : UserRole.PENDING,
+    productionBranch: resolvedBranch,
+    needsBootstrapUpgrade: false,
+  };
+};
+
+export const getUserAccessProfile = async (
+  email: string
+): Promise<{ role: UserRole; productionBranch: ProductionBranch } | null> => {
   if (!isSupabaseConfigured()) {
-      console.warn("Supabase not configured.");
-      return null;
+    console.warn("Supabase not configured.");
+    return null;
   }
 
   try {
     const cleanEmail = email.trim().toLowerCase();
     const { data, error } = await supabase
       .from('app_users')
-      .select('role')
+      .select('*')
       .ilike('email', cleanEmail)
       .single();
 
     if (error || !data) return null;
+
+    const parsed = parseUserRoleAndBranch(data.role, data.production_branch, cleanEmail);
+
+    if (parsed.needsBootstrapUpgrade) {
+      try {
+        await supabase
+          .from('app_users')
+          .update({ role: formatRoleWithBranch(UserRole.SUPERUSER, parsed.productionBranch) })
+          .ilike('email', cleanEmail);
+      } catch {
+        // Non-blocking upgrade
+      }
+    }
+
     await updateUserActivity(cleanEmail);
-    return data.role as UserRole;
+    return { role: parsed.role, productionBranch: parsed.productionBranch };
   } catch (e) {
     return null;
   }
+};
+
+export const verifyUserRole = async (email: string): Promise<UserRole | null> => {
+  const profile = await getUserAccessProfile(email);
+  return profile ? profile.role : null;
 };
 
 export const getAppUsers = async (): Promise<AppUser[]> => {
   if (!isSupabaseConfigured()) return [];
   const { data, error } = await supabase
     .from('app_users')
-    .select('email, name, role, last_active')
+    .select('*')
     .order('last_active', { ascending: false, nullsFirst: false });
     
   if (error) return [];
-  return (data || []).map(d => ({
-    email: d.email,
-    name: d.name,
-    role: d.role as UserRole,
-    lastActive: d.last_active
-  }));
+  return (data || []).map((d: any) => {
+    const parsed = parseUserRoleAndBranch(d.role, d.production_branch, d.email);
+    return {
+      email: d.email,
+      name: d.name,
+      role: parsed.role,
+      productionBranch: parsed.productionBranch,
+      lastActive: d.last_active
+    };
+  });
 };
 
 export const saveAppUser = async (user: AppUser): Promise<void> => {
   if (!isSupabaseConfigured()) throw new Error("No hay conexión con la base de datos.");
+  const branch = isValidProductionBranch(user.productionBranch)
+    ? user.productionBranch
+    : ProductionBranch.CENTRAL;
   
   const { error } = await supabase.from('app_users').upsert({
     email: user.email.trim().toLowerCase(),
     name: user.name,
-    role: user.role
+    role: formatRoleWithBranch(user.role, branch)
   }, { 
     onConflict: 'email' 
   });
@@ -95,15 +166,22 @@ export const saveAppUser = async (user: AppUser): Promise<void> => {
   if (error) throw new Error(error.message);
 };
 
-export const registerPendingUser = async (email: string, name: string): Promise<void> => {
+export const registerPendingUser = async (
+  email: string,
+  name: string,
+  productionBranch: ProductionBranch = ProductionBranch.CENTRAL
+): Promise<void> => {
   if (!isSupabaseConfigured()) throw new Error("No hay conexión con la base de datos.");
   const cleanEmail = email.trim().toLowerCase();
   const cleanName = (name || cleanEmail.split('@')[0]).trim().toUpperCase();
+  const branch = isValidProductionBranch(productionBranch)
+    ? productionBranch
+    : ProductionBranch.CENTRAL;
 
   const { error } = await supabase.from('app_users').upsert({
     email: cleanEmail,
     name: cleanName,
-    role: UserRole.PENDING
+    role: formatRoleWithBranch(UserRole.PENDING, branch)
   }, {
     onConflict: 'email',
     ignoreDuplicates: true

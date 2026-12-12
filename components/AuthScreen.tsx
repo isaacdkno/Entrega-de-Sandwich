@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { UserSession, ProductionBranch, UserRole } from '../types';
-import { saveSession, verifyUserRole, registerPendingUser } from '../services/storageService';
+import { saveSession, getUserAccessProfile, registerPendingUser, isValidProductionBranch } from '../services/storageService';
 import { supabase } from '../services/client';
 import { PRODUCTION_BRANCHES } from '../constants';
 import { ChefHat, Loader2, LockKeyhole, KeyRound, Eye, EyeOff, User } from 'lucide-react';
@@ -46,7 +46,10 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin }) => {
           email: cleanEmail,
           password,
           options: {
-            data: { full_name: fullName.trim().toUpperCase() }
+            data: {
+              full_name: fullName.trim().toUpperCase(),
+              production_branch: branch,
+            }
           }
         });
 
@@ -57,11 +60,11 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin }) => {
         }
 
         if (signUpData.session) {
-          await registerPendingUser(cleanEmail, fullName);
+          await registerPendingUser(cleanEmail, fullName, branch);
           await supabase.auth.signOut();
-          setInfoMessage('Cuenta creada. Pide al administrador que apruebe tu usuario y asigne tus permisos.');
+          setInfoMessage(`Cuenta creada para Fábrica ${branch}. Pide al administrador que apruebe tu usuario y asigne tus permisos.`);
         } else {
-          setInfoMessage('Cuenta creada. Si Supabase pide confirmación, revisa tu correo y luego pide al administrador que asigne tus permisos.');
+          setInfoMessage(`Cuenta creada para Fábrica ${branch}. Si Supabase pide confirmación, revisa tu correo y luego pide al administrador que asigne tus permisos.`);
         }
 
         setIsRegisterMode(false);
@@ -82,16 +85,18 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin }) => {
         return;
       }
 
-      // Verify role against database
-      let role = await verifyUserRole(cleanEmail);
+      // Verify role and assigned factory against database
+      let profile = await getUserAccessProfile(cleanEmail);
 
-      if (!role) {
+      if (!profile) {
         const metaName = (authData.user.user_metadata?.full_name as string) || '';
-        await registerPendingUser(cleanEmail, metaName);
-        role = UserRole.PENDING;
+        const rawMetaBranch = authData.user.user_metadata?.production_branch as string | undefined;
+        const metaBranch = isValidProductionBranch(rawMetaBranch) ? rawMetaBranch : ProductionBranch.CENTRAL;
+        await registerPendingUser(cleanEmail, metaName, metaBranch);
+        profile = { role: UserRole.PENDING, productionBranch: metaBranch };
       }
 
-      if (role === UserRole.PENDING) {
+      if (profile.role === UserRole.PENDING) {
         await supabase.auth.signOut();
         setInfoMessage('Tu cuenta está pendiente de aprobación. Pide al administrador que te asigne un rol.');
         setIsLoggingIn(false);
@@ -100,8 +105,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin }) => {
 
       const session: UserSession = {
         email: cleanEmail,
-        role,
-        currentProductionBranch: branch
+        role: profile.role,
+        currentProductionBranch: profile.productionBranch
       };
       
       saveSession(session);
@@ -206,10 +211,10 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin }) => {
             </div>
           </div>
 
-          {!isRegisterMode && (
+          {isRegisterMode && (
             <div>
               <label className="block text-sm font-medium text-slate-700 mb-1">
-                Sucursal de Trabajo (Fabrica)
+                Sucursal de Trabajo (Fábrica)
               </label>
               <select
                 className="w-full p-3 border border-slate-300 rounded-lg focus:ring-2 focus:ring-orange-500 focus:border-orange-500"
@@ -222,7 +227,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin }) => {
                 ))}
               </select>
               <p className="text-xs text-slate-400 mt-1">
-                Esto determinará el origen de las comandas que cargue.
+                Seleccione la fábrica donde trabaja. Quedará registrada para su autorización.
               </p>
             </div>
           )}

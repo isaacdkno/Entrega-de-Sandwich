@@ -12,19 +12,14 @@ interface TabsProps {
 
 export const Tabs: React.FC<TabsProps> = ({ activeTab, setActiveTab, userRole, userEmail }) => {
   const allTabs = [
-    { id: 'carga', label: 'Carga', icon: ClipboardList, roles: [UserRole.ADMIN, UserRole.CARGADOR, UserRole.OPERATOR] },
-    { id: 'ubicar', label: 'Ubicar', icon: MapPin, roles: [UserRole.ADMIN, UserRole.UBICADOR, UserRole.OPERATOR, UserRole.LOCATOR_DELIVERER] },
-    { id: 'entregar', label: 'Entregar', icon: PackageCheck, roles: [UserRole.ADMIN, UserRole.ENTREGADOR, UserRole.OPERATOR, UserRole.LOCATOR_DELIVERER] },
-    { id: 'estadisticas', label: 'Estadísticas', icon: BarChart3, roles: [UserRole.ADMIN] },
-    { id: 'usuarios', label: 'Usuarios', icon: Users, roles: [] },
+    { id: 'carga', label: 'Carga', icon: ClipboardList, roles: [UserRole.SUPERUSER, UserRole.ADMIN, UserRole.CARGADOR, UserRole.OPERATOR] },
+    { id: 'ubicar', label: 'Ubicar', icon: MapPin, roles: [UserRole.SUPERUSER, UserRole.ADMIN, UserRole.UBICADOR, UserRole.OPERATOR, UserRole.LOCATOR_DELIVERER] },
+    { id: 'entregar', label: 'Entregar', icon: PackageCheck, roles: [UserRole.SUPERUSER, UserRole.ADMIN, UserRole.ENTREGADOR, UserRole.OPERATOR, UserRole.LOCATOR_DELIVERER] },
+    { id: 'estadisticas', label: 'Estadísticas', icon: BarChart3, roles: [UserRole.SUPERUSER, UserRole.ADMIN] },
+    { id: 'usuarios', label: 'Usuarios', icon: Users, roles: [UserRole.SUPERUSER] },
   ];
 
-  const visibleTabs = allTabs.filter(tab => {
-    if (tab.id === 'usuarios') {
-        return userEmail.toLowerCase() === 'isaacgomez78@gmail.com';
-    }
-    return tab.roles.includes(userRole);
-  });
+  const visibleTabs = allTabs.filter(tab => tab.roles.includes(userRole));
 
   return (
     <nav className="fixed bottom-0 left-0 right-0 z-50 bg-white border-t border-slate-200 shadow-[0_-4px_10px_rgba(0,0,0,0.05)] sm:relative sm:bottom-auto sm:border-t-0 sm:border-b sm:shadow-none sm:sticky sm:top-0">

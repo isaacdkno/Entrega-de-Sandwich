@@ -1,20 +1,22 @@
 
 import React, { useState, useMemo, useEffect } from 'react';
-import { Order, OrderStatus, PaymentStatus, ProductionBranch } from '../types';
+import { Order, OrderStatus, PaymentStatus, ProductionBranch, UserRole, UserSession } from '../types';
 import { markOrderDelivered, markOrderInSearch, searchOrders } from '../services/storageService';
 import { matchesOrderSearch, isExactOrderIdMatch } from '../services/searchUtils';
 import { generateTicketPDF } from '../services/pdfService';
 import { PRODUCTION_BRANCHES, PICKUP_BRANCHES } from '../constants';
-import { Search, Printer, Filter, Loader2, PackageCheck, MapPin, Package, Factory, RefreshCw, Phone, SearchCode, Clock, Calendar } from 'lucide-react';
+import { Search, Printer, Filter, Loader2, PackageCheck, MapPin, Package, Factory, RefreshCw, Phone, SearchCode, Clock, Calendar, AlertTriangle } from 'lucide-react';
 
 interface DeliverTabProps {
+  session: UserSession;
   orders: Order[];
   refreshData: () => void;
   selectedDate: string;
   onSelectDate?: (date: string) => void;
 }
 
-export const DeliverTab: React.FC<DeliverTabProps> = ({ orders, refreshData, selectedDate, onSelectDate }) => {
+export const DeliverTab: React.FC<DeliverTabProps> = ({ session, orders, refreshData, selectedDate, onSelectDate }) => {
+  const isSuperuser = session.role === UserRole.SUPERUSER;
   const [searchTerm, setSearchTerm] = useState('');
   const [filterBranch, setFilterBranch] = useState('');
   const [filterFactory, setFilterFactory] = useState<string>('ALL');
@@ -85,6 +87,7 @@ export const DeliverTab: React.FC<DeliverTabProps> = ({ orders, refreshData, sel
   }, [orders, searchTerm, filteredOrders.length, filterBranch, filterFactory, selectedDate]);
 
   const handlePrint = async (order: Order) => {
+    if (!isSuperuser && order.originBranch !== session.currentProductionBranch) return;
     generateTicketPDF(order);
     if (order.location && order.status === OrderStatus.READY_FOR_PICKUP) {
       try {
@@ -97,6 +100,10 @@ export const DeliverTab: React.FC<DeliverTabProps> = ({ orders, refreshData, sel
   };
 
   const executeDeliver = async (id: string) => {
+    const targetOrder = orders.find(o => o.id === id);
+    if (!targetOrder || (!isSuperuser && targetOrder.originBranch !== session.currentProductionBranch)) {
+      return;
+    }
     setProcessingId(id);
     try {
       await markOrderDelivered(id);
@@ -232,7 +239,7 @@ export const DeliverTab: React.FC<DeliverTabProps> = ({ orders, refreshData, sel
                              #{other.id} • {other.customerName}
                            </p>
                            <p className="text-[10px] font-bold text-amber-700 uppercase">
-                             Cargado en fecha: {other.pickupDate} • Retiro: {other.pickupBranch}
+                             Cargado en fecha: {other.pickupDate} • Fábrica: {other.originBranch} • Retiro: {other.pickupBranch}
                            </p>
                          </div>
                          {onSelectDate && (
@@ -254,6 +261,7 @@ export const DeliverTab: React.FC<DeliverTabProps> = ({ orders, refreshData, sel
             filteredOrders.map(order => {
               const statusStyle = getStatusHeader(order);
               const isDelivered = order.status === OrderStatus.DELIVERED;
+              const isOtherFactory = !isSuperuser && order.originBranch !== session.currentProductionBranch;
               const factoryBadgeStyle =
                 order.originBranch === ProductionBranch.CENTRAL
                   ? 'bg-sky-50 text-sky-700 border-sky-100'
@@ -263,7 +271,13 @@ export const DeliverTab: React.FC<DeliverTabProps> = ({ orders, refreshData, sel
               const deliveryTime = formatDeliveryTime(order.deliveredAt);
               
               return (
-              <div key={order.id} className={`bg-white rounded-2xl shadow-md overflow-hidden border transition-all ${isDelivered ? 'border-teal-100 opacity-60' : 'border-slate-200'}`}>
+              <div key={order.id} className={`bg-white rounded-2xl shadow-md overflow-hidden border-2 transition-all ${isDelivered ? 'border-teal-100 opacity-60' : isOtherFactory ? 'border-amber-400' : 'border-slate-200'}`}>
+                 {isOtherFactory && (
+                   <div className="bg-amber-500 text-slate-950 px-4 py-2 text-center font-black text-xs sm:text-sm uppercase tracking-wider flex items-center justify-center gap-2 border-b border-amber-600/30">
+                     <AlertTriangle size={18} className="shrink-0" />
+                     <span>Pedido de otra Fábrica • Corresponde a Fábrica {order.originBranch}</span>
+                   </div>
+                 )}
                  {!isDelivered && order.location ? (
                    <div className={`px-4 py-3 sm:px-6 sm:py-3.5 text-white flex flex-wrap items-center justify-center gap-2.5 sm:gap-4 ${statusStyle.color}`}>
                      <span className="font-black text-xs sm:text-base tracking-[0.18em] uppercase opacity-95">
@@ -339,13 +353,23 @@ export const DeliverTab: React.FC<DeliverTabProps> = ({ orders, refreshData, sel
 
                    <div className="flex gap-2 sm:gap-3">
                       <button 
-                          onClick={() => handlePrint(order)} 
-                          className="px-4 sm:px-6 py-3 sm:py-4 bg-slate-100 text-slate-700 rounded-xl hover:bg-slate-200 transition-all border border-slate-200 flex items-center justify-center shadow-sm" 
+                          onClick={() => handlePrint(order)}
+                          disabled={isOtherFactory}
+                          title={isOtherFactory ? `Pedido de Fábrica ${order.originBranch}` : 'Imprimir ticket'}
+                          className={`px-4 sm:px-6 py-3 sm:py-4 rounded-xl transition-all border flex items-center justify-center shadow-sm ${isOtherFactory ? 'bg-slate-100 text-slate-300 border-slate-200 cursor-not-allowed' : 'bg-slate-100 text-slate-700 hover:bg-slate-200 border-slate-200'}`} 
                       >
                           <Printer size={24} className="sm:w-8 sm:h-8" />
                       </button>
                       {isDelivered ? (
                            <button disabled className="flex-1 bg-teal-600 text-white rounded-xl font-black flex justify-center items-center gap-2 uppercase tracking-widest text-[10px] sm:text-sm">ENTREGADO OK</button>
+                      ) : isOtherFactory ? (
+                           <button
+                             disabled
+                             className="flex-1 py-3 sm:py-4 px-3 rounded-xl font-black bg-amber-50 text-amber-800 border-2 border-amber-300 cursor-not-allowed flex items-center justify-center gap-2 uppercase tracking-wider text-xs sm:text-sm text-center"
+                           >
+                             <AlertTriangle size={20} className="shrink-0 text-amber-600" />
+                             Pedido de otra Fábrica ({order.originBranch})
+                           </button>
                       ) : order.location ? (
                           <button 
                               onClick={() => executeDeliver(order.id)} 

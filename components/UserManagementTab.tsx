@@ -1,8 +1,9 @@
 
 import React, { useState, useEffect } from 'react';
-import { AppUser, UserRole, UserSession } from '../types';
+import { AppUser, ProductionBranch, UserRole, UserSession } from '../types';
+import { PRODUCTION_BRANCHES } from '../constants';
 import { getAppUsers, saveAppUser, deleteAppUser } from '../services/storageService';
-import { UserPlus, Trash2, Save, Edit2, Loader2, ShieldAlert, Activity, RefreshCw, DatabaseZap, Clock, Circle } from 'lucide-react';
+import { UserPlus, Trash2, Save, Edit2, Loader2, ShieldAlert, Activity, RefreshCw, DatabaseZap, Clock, Factory } from 'lucide-react';
 
 interface UserManagementTabProps {
   currentUserSession: UserSession;
@@ -36,18 +37,22 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = ({ currentUse
   const [formData, setFormData] = useState<AppUser>({
     email: '',
     name: '',
-    role: UserRole.CARGADOR
+    role: UserRole.CARGADOR,
+    productionBranch: ProductionBranch.CENTRAL,
   });
 
   const handleEdit = (user: AppUser) => {
-    setFormData(user);
+    setFormData({
+      ...user,
+      productionBranch: user.productionBranch || ProductionBranch.CENTRAL,
+    });
     setIsEditing(true);
     setError(null);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleCancel = () => {
-    setFormData({ email: '', name: '', role: UserRole.CARGADOR });
+    setFormData({ email: '', name: '', role: UserRole.CARGADOR, productionBranch: ProductionBranch.CENTRAL });
     setIsEditing(false);
     setError(null);
   };
@@ -137,16 +142,29 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = ({ currentUse
                     </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                     <div>
                        <label className="block text-[9px] font-black text-slate-400 uppercase mb-1 ml-1">Rol de Usuario</label>
                        <select 
-                         className="w-full p-3 border border-slate-200 rounded-xl bg-white font-black text-xs outline-none cursor-pointer"
+                         className="w-full p-3 border border-slate-200 rounded-xl bg-white font-black text-xs outline-none cursor-pointer focus:border-orange-500"
                          value={formData.role}
                          onChange={e => setFormData({...formData, role: e.target.value as UserRole})}
                          disabled={isSaving}
                        >
                          {Object.values(UserRole).map(r => <option key={r} value={r}>{r}</option>)}
+                       </select>
+                    </div>
+                    <div>
+                       <label className="block text-[9px] font-black text-slate-400 uppercase mb-1 ml-1">
+                         {formData.role === UserRole.SUPERUSER ? 'Fábrica Inicial (Accede a Todas)' : 'Fábrica Asignada'}
+                       </label>
+                       <select 
+                         className="w-full p-3 border border-slate-200 rounded-xl bg-white font-black text-xs outline-none cursor-pointer focus:border-orange-500"
+                         value={formData.productionBranch}
+                         onChange={e => setFormData({...formData, productionBranch: e.target.value as ProductionBranch})}
+                         disabled={isSaving}
+                       >
+                         {PRODUCTION_BRANCHES.map(b => <option key={b.value} value={b.value}>{b.label}</option>)}
                        </select>
                     </div>
                     <div className="flex items-end gap-2">
@@ -155,13 +173,13 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = ({ currentUse
                             {isEditing ? 'Guardar Cambios' : 'Autorizar Usuario'}
                         </button>
                         {isEditing && (
-                            <button type="button" onClick={handleCancel} className="px-6 py-3 bg-slate-100 text-slate-500 rounded-xl font-black text-[10px] uppercase">Cancelar</button>
+                            <button type="button" onClick={handleCancel} className="px-4 py-3 bg-slate-100 text-slate-500 rounded-xl font-black text-[10px] uppercase">Cancelar</button>
                         )}
                     </div>
                 </div>
                 {error && <p className="text-rose-600 text-[10px] font-bold uppercase">{error}</p>}
                 <p className="text-[10px] text-slate-400 font-bold">
-                  Los empleados pueden crear su cuenta desde la pantalla de ingreso. Aparecerán abajo como <span className="text-amber-600">Pendiente</span> para que edites su rol y los autorices.
+                  Al registrarse, cada empleado elige su fábrica y aparece abajo como <span className="text-amber-600">Pendiente</span> con la fábrica elegida. Al autorizarlo podés confirmar o cambiar su fábrica, y cualquier cambio futuro de fábrica se realiza desde este panel.
                 </p>
             </form>
         </div>
@@ -182,12 +200,20 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = ({ currentUse
             {[...users].sort((a, b) => (a.role === UserRole.PENDING ? -1 : b.role === UserRole.PENDING ? 1 : 0)).map((user) => {
                 const status = getUserStatus(user.lastActive);
                 const isPending = user.role === UserRole.PENDING;
+                const isSuperuser = user.role === UserRole.SUPERUSER;
+                const factoryBadgeStyle = isSuperuser
+                  ? 'bg-orange-50 text-orange-700 border-orange-200'
+                  : user.productionBranch === ProductionBranch.CENTRAL
+                    ? 'bg-sky-50 text-sky-700 border-sky-200'
+                    : user.productionBranch === ProductionBranch.SIN_GLUTEN
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                      : 'bg-purple-50 text-purple-700 border-purple-200';
                 return (
                 <div key={user.email} className={`p-4 flex flex-col sm:flex-row sm:items-center justify-between hover:bg-slate-50 transition-colors gap-4 ${isPending ? 'bg-amber-50/40' : ''}`}>
                     <div className="flex items-center gap-3 min-w-0">
                         <div className="relative">
                            <div className={`w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center font-black text-slate-400 border-2 ${status.online ? 'border-green-500' : 'border-slate-200'}`}>
-                               {user.name.charAt(0)}
+                               {(user.name || '?').charAt(0)}
                            </div>
                            <div className={`absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full border-2 border-white ${status.online ? 'bg-green-500 animate-pulse' : 'bg-slate-300'}`} />
                         </div>
@@ -204,9 +230,19 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = ({ currentUse
 
                     <div className="flex items-center justify-between sm:justify-end gap-6">
                         <div className="text-right flex flex-col items-end">
-                            <span className={`px-2 py-0.5 rounded-lg text-[8px] font-black uppercase tracking-widest border mb-1 ${isPending ? 'bg-amber-100 text-amber-700 border-amber-200' : 'bg-slate-100 text-slate-500 border-slate-200'}`}>
-                                {isPending ? 'Pendiente de Aprobación' : user.role}
-                            </span>
+                            <div className="flex flex-wrap items-center justify-end gap-1.5 mb-1">
+                              <span className={`px-2 py-0.5 rounded-lg text-[8px] font-black uppercase tracking-widest border ${isPending ? 'bg-amber-100 text-amber-700 border-amber-200' : isSuperuser ? 'bg-slate-900 text-white border-slate-900' : 'bg-slate-100 text-slate-600 border-slate-200'}`}>
+                                  {isPending ? 'Pendiente de Aprobación' : user.role}
+                              </span>
+                              <span className={`px-2 py-0.5 rounded-lg text-[8px] font-black uppercase tracking-widest border inline-flex items-center gap-1 ${factoryBadgeStyle}`}>
+                                  <Factory size={9} />
+                                  {isSuperuser
+                                    ? 'Todas las Fábricas'
+                                    : isPending
+                                      ? `Eligió: ${user.productionBranch}`
+                                      : `Fábrica ${user.productionBranch}`}
+                              </span>
+                            </div>
                             <div className="flex items-center gap-1.5 text-slate-400">
                                 <Clock size={10} />
                                 <span className="text-[9px] font-bold uppercase tracking-tight">{status.text}</span>

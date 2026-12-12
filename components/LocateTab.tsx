@@ -1,22 +1,25 @@
 
 import React, { useState, useMemo, useEffect } from 'react';
-import { Order, OrderStatus, ProductionBranch } from '../types';
+import { Order, OrderStatus, ProductionBranch, UserRole, UserSession } from '../types';
 import { updateOrderLocation, searchOrders } from '../services/storageService';
 import { matchesOrderSearch, isExactOrderIdMatch } from '../services/searchUtils';
 import { PRODUCTION_BRANCHES } from '../constants';
-import { MapPin, Search, Loader2, Package, Edit3, ArrowLeft, RefreshCw, Factory, Filter, Keyboard, Calendar } from 'lucide-react';
+import { MapPin, Search, Loader2, Package, Edit3, ArrowLeft, RefreshCw, Factory, Filter, Keyboard, Calendar, Lock } from 'lucide-react';
 
 interface LocateTabProps {
+  session: UserSession;
   orders: Order[];
   refreshData: () => void;
   selectedDate: string;
   onSelectDate?: (date: string) => void;
 }
 
-export const LocateTab: React.FC<LocateTabProps> = ({ orders, refreshData, selectedDate, onSelectDate }) => {
+export const LocateTab: React.FC<LocateTabProps> = ({ session, orders, refreshData, selectedDate, onSelectDate }) => {
+  const isSuperuser = session.role === UserRole.SUPERUSER;
   const [mode, setMode] = useState<'locate' | 'edit'>('locate');
   const [searchTerm, setSearchTerm] = useState('');
   const [filterFactory, setFilterFactory] = useState<string>('ALL');
+  const effectiveFactory = isSuperuser ? filterFactory : session.currentProductionBranch;
   const [loadingId, setLoadingId] = useState<string | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
 
@@ -34,7 +37,13 @@ export const LocateTab: React.FC<LocateTabProps> = ({ orders, refreshData, selec
     setIsSearchingOtherDates(true);
     try {
       const found = await searchOrders(searchTerm, selectedDate, orders);
-      setCrossDateResults(found.filter(o => o.pickupDate !== selectedDate));
+      setCrossDateResults(
+        found.filter(
+          o =>
+            o.pickupDate !== selectedDate &&
+            (isSuperuser || o.originBranch === session.currentProductionBranch)
+        )
+      );
     } catch {
       setCrossDateResults([]);
     } finally {
@@ -57,10 +66,10 @@ export const LocateTab: React.FC<LocateTabProps> = ({ orders, refreshData, selec
     return orders.filter(o => {
       if (o.pickupDate !== selectedDate) return false;
       if (o.status === 'Entregado') return false;
-      if (filterFactory !== 'ALL' && o.originBranch !== filterFactory) return false;
+      if (effectiveFactory !== 'ALL' && o.originBranch !== effectiveFactory) return false;
       return !(o.location && o.location.trim() !== '');
     }).length;
-  }, [orders, selectedDate, filterFactory]);
+  }, [orders, selectedDate, effectiveFactory]);
 
   const filteredOrders = useMemo(() => {
     const q = searchTerm.trim();
@@ -72,7 +81,7 @@ export const LocateTab: React.FC<LocateTabProps> = ({ orders, refreshData, selec
       .filter(o => {
         if (o.pickupDate !== selectedDate) return false;
         if (o.status === OrderStatus.DELIVERED) return false;
-        if (filterFactory !== 'ALL' && o.originBranch !== filterFactory) return false;
+        if (effectiveFactory !== 'ALL' && o.originBranch !== effectiveFactory) return false;
 
         const hasLoc = !!(o.location && o.location.trim() !== '');
         if (mode === 'locate' && hasLoc) return false;
@@ -85,7 +94,7 @@ export const LocateTab: React.FC<LocateTabProps> = ({ orders, refreshData, selec
         const bExact = isExactOrderIdMatch(b.id, q) ? 1 : 0;
         return bExact - aExact;
       });
-  }, [orders, searchTerm, mode, filterFactory, selectedDate]);
+  }, [orders, searchTerm, mode, effectiveFactory, selectedDate]);
 
   const hiddenDiagnostics = useMemo(() => {
     const q = searchTerm.trim();
@@ -96,18 +105,20 @@ export const LocateTab: React.FC<LocateTabProps> = ({ orders, refreshData, selec
     );
 
     const alreadyLocated = sameDateMatches.filter(
-      o => o.status !== OrderStatus.DELIVERED && !!(o.location && o.location.trim() !== '') && (filterFactory === 'ALL' || o.originBranch === filterFactory)
+      o => o.status !== OrderStatus.DELIVERED && !!(o.location && o.location.trim() !== '') && (effectiveFactory === 'ALL' || o.originBranch === effectiveFactory)
     );
     const unlocatedInEdit = sameDateMatches.filter(
-      o => o.status !== OrderStatus.DELIVERED && !(o.location && o.location.trim() !== '') && (filterFactory === 'ALL' || o.originBranch === filterFactory)
+      o => o.status !== OrderStatus.DELIVERED && !(o.location && o.location.trim() !== '') && (effectiveFactory === 'ALL' || o.originBranch === effectiveFactory)
     );
     const inOtherFactory = sameDateMatches.filter(
-      o => filterFactory !== 'ALL' && o.originBranch !== filterFactory && o.status !== OrderStatus.DELIVERED
+      o => effectiveFactory !== 'ALL' && o.originBranch !== effectiveFactory && o.status !== OrderStatus.DELIVERED
     );
-    const alreadyDelivered = sameDateMatches.filter(o => o.status === OrderStatus.DELIVERED);
+    const alreadyDelivered = sameDateMatches.filter(
+      o => o.status === OrderStatus.DELIVERED && (effectiveFactory === 'ALL' || o.originBranch === effectiveFactory)
+    );
 
     return { alreadyLocated, unlocatedInEdit, inOtherFactory, alreadyDelivered };
-  }, [orders, searchTerm, filteredOrders.length, selectedDate, filterFactory]);
+  }, [orders, searchTerm, filteredOrders.length, selectedDate, effectiveFactory]);
 
   const handleSaveLocation = async (id: string) => {
     const order = orders.find(o => o.id === id);
@@ -248,17 +259,24 @@ export const LocateTab: React.FC<LocateTabProps> = ({ orders, refreshData, selec
 
       <div className="bg-white p-4 rounded-2xl shadow-sm border border-slate-200 mb-6 space-y-4">
           <div className="grid grid-cols-1 gap-3">
-              <div className="relative">
-                  <Filter className="absolute left-3.5 top-1/2 transform -translate-y-1/2 text-slate-400 pointer-events-none z-10" size={16} />
-                  <select 
-                    className="w-full pl-12 p-3 rounded-xl border border-slate-200 bg-slate-50 outline-none font-bold text-sm text-slate-700 appearance-none shadow-sm"
-                    value={filterFactory}
-                    onChange={e => setFilterFactory(e.target.value)}
-                  >
-                      <option value="ALL">Fábrica: Todas</option>
-                      {PRODUCTION_BRANCHES.map(b => <option key={b.value} value={b.value}>{b.label}</option>)}
-                  </select>
-              </div>
+              {isSuperuser ? (
+                <div className="relative">
+                    <Filter className="absolute left-3.5 top-1/2 transform -translate-y-1/2 text-slate-400 pointer-events-none z-10" size={16} />
+                    <select 
+                      className="w-full pl-12 p-3 rounded-xl border border-slate-200 bg-slate-50 outline-none font-bold text-sm text-slate-700 appearance-none shadow-sm"
+                      value={filterFactory}
+                      onChange={e => setFilterFactory(e.target.value)}
+                    >
+                        <option value="ALL">Fábrica: Todas</option>
+                        {PRODUCTION_BRANCHES.map(b => <option key={b.value} value={b.value}>{b.label}</option>)}
+                    </select>
+                </div>
+              ) : (
+                <div className="flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-black uppercase text-slate-600">
+                    <Lock size={14} className="text-orange-600 shrink-0" />
+                    Fábrica Asignada: <span className="text-orange-600">{session.currentProductionBranch}</span>
+                </div>
+              )}
           </div>
           <div className="relative">
               <Search className="absolute left-3.5 top-1/2 transform -translate-y-1/2 text-slate-400" size={20} />
@@ -311,13 +329,19 @@ export const LocateTab: React.FC<LocateTabProps> = ({ orders, refreshData, selec
                        </button>
                      )}
                      {hiddenDiagnostics.inOtherFactory.length > 0 && (
-                       <button
-                         type="button"
-                         onClick={() => setFilterFactory('ALL')}
-                         className="bg-purple-50 text-purple-700 border border-purple-200 px-4 py-2 rounded-xl text-xs font-black uppercase hover:bg-purple-100 transition-all"
-                       >
-                         Hay {hiddenDiagnostics.inOtherFactory.length} pedido(s) en otra fábrica • Mostrar Todas
-                       </button>
+                       isSuperuser ? (
+                         <button
+                           type="button"
+                           onClick={() => setFilterFactory('ALL')}
+                           className="bg-purple-50 text-purple-700 border border-purple-200 px-4 py-2 rounded-xl text-xs font-black uppercase hover:bg-purple-100 transition-all"
+                         >
+                           Hay {hiddenDiagnostics.inOtherFactory.length} pedido(s) en otra fábrica • Mostrar Todas
+                         </button>
+                       ) : (
+                         <div className="bg-amber-50 text-amber-800 border border-amber-200 px-4 py-2 rounded-xl text-xs font-black uppercase">
+                           Pedido de otra fábrica ({hiddenDiagnostics.inOtherFactory.map(o => `#${o.id} → Fábrica ${o.originBranch}`).slice(0, 2).join(', ')})
+                         </div>
+                       )
                      )}
                      {hiddenDiagnostics.alreadyDelivered.length > 0 && (
                        <div className="bg-teal-50 text-teal-700 border border-teal-200 px-4 py-2 rounded-xl text-xs font-black uppercase">

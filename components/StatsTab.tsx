@@ -1,17 +1,24 @@
 
 import React, { useMemo, useState } from 'react';
-import { Order, OrderStatus, ProductionBranch, PickupBranch, PaymentStatus } from '../types';
+import { Order, OrderStatus, ProductionBranch, PickupBranch, PaymentStatus, UserRole, UserSession } from '../types';
 import { PRODUCTION_BRANCHES, PICKUP_BRANCHES } from '../constants';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, LabelList, PieChart, Pie, Cell } from 'recharts';
-import { DollarSign, BarChart3, TrendingUp, FileDown, Filter, Store, Sigma, Ticket, Factory, Clock, AlertTriangle, Layers, CheckCircle2 } from 'lucide-react';
+import { DollarSign, BarChart3, TrendingUp, FileDown, Filter, Store, Sigma, Ticket, Factory, Clock, AlertTriangle, Layers, CheckCircle2, Lock } from 'lucide-react';
 
 interface StatsTabProps {
+  session: UserSession;
   orders: Order[];
   selectedDate: string;
 }
 
-export const StatsTab: React.FC<StatsTabProps> = ({ orders, selectedDate }) => {
+export const StatsTab: React.FC<StatsTabProps> = ({ session, orders, selectedDate }) => {
+  const isSuperuser = session.role === UserRole.SUPERUSER;
   const [selectedFactory, setSelectedFactory] = useState<string>('ALL');
+  const effectiveFactory = isSuperuser ? selectedFactory : session.currentProductionBranch;
+  const visibleFactoryBranches = useMemo(
+    () => (isSuperuser ? PRODUCTION_BRANCHES : PRODUCTION_BRANCHES.filter(b => b.value === session.currentProductionBranch)),
+    [isSuperuser, session.currentProductionBranch]
+  );
   const [chartMode, setChartMode] = useState<'UNIDADES' | 'COMANDAS'>('UNIDADES');
 
   const ordersForDate = useMemo(() => {
@@ -19,9 +26,9 @@ export const StatsTab: React.FC<StatsTabProps> = ({ orders, selectedDate }) => {
   }, [orders, selectedDate]);
 
   const displayedOrders = useMemo(() => {
-    if (selectedFactory === 'ALL') return ordersForDate;
-    return ordersForDate.filter(o => o.originBranch === selectedFactory);
-  }, [ordersForDate, selectedFactory]);
+    if (effectiveFactory === 'ALL') return ordersForDate;
+    return ordersForDate.filter(o => o.originBranch === effectiveFactory);
+  }, [ordersForDate, effectiveFactory]);
 
   const stats = useMemo(() => {
     const branchData: Record<string, { total: number; prod: number; deliv: number; count: number }> = {};
@@ -93,7 +100,7 @@ export const StatsTab: React.FC<StatsTabProps> = ({ orders, selectedDate }) => {
   }, [displayedOrders]);
 
   const factoryComparison = useMemo(() => {
-    return PRODUCTION_BRANCHES.map(fb => {
+    return visibleFactoryBranches.map(fb => {
       const fOrders = ordersForDate.filter(o => o.originBranch === fb.value);
       const totalUnits = fOrders.reduce((acc, o) => acc + o.qtyTriples + o.qtySimples, 0);
       const triples = fOrders.reduce((acc, o) => acc + o.qtyTriples, 0);
@@ -112,7 +119,7 @@ export const StatsTab: React.FC<StatsTabProps> = ({ orders, selectedDate }) => {
         delivP: totalUnits > 0 ? Math.round((delivUnits / totalUnits) * 100) : 0,
       };
     });
-  }, [ordersForDate]);
+  }, [ordersForDate, visibleFactoryBranches]);
 
   const overdueAnalysis = useMemo(() => {
     const [d, m, y] = selectedDate.split('/').map(Number);
@@ -151,7 +158,7 @@ export const StatsTab: React.FC<StatsTabProps> = ({ orders, selectedDate }) => {
     };
     const fallbackFactoryColors = ['#0ea5e9', '#ec4899', '#64748b'];
 
-    const byFactory = PRODUCTION_BRANCHES.map((fb, idx) => {
+    const byFactory = visibleFactoryBranches.map((fb, idx) => {
       const value = displayedOrders
         .filter(o => o.originBranch === fb.value)
         .reduce((acc, o) => acc + o.qtyTriples, 0);
@@ -208,7 +215,7 @@ export const StatsTab: React.FC<StatsTabProps> = ({ orders, selectedDate }) => {
       byBranch,
       branchPie: byBranch.filter(b => b.value > 0),
     };
-  }, [displayedOrders, stats.totalTriples]);
+  }, [displayedOrders, stats.totalTriples, visibleFactoryBranches]);
 
   const hourlyChartData = useMemo(() => {
     const hourMap: Record<string, { hour: string; Triples: number; Simples: number; Comandas: number }> = {};
@@ -262,7 +269,7 @@ export const StatsTab: React.FC<StatsTabProps> = ({ orders, selectedDate }) => {
     const link = document.createElement("a");
     const url = URL.createObjectURL(blob);
     link.setAttribute("href", url);
-    link.setAttribute("download", `Respaldo_Pedidos_${selectedDate.replace(/\//g, '-')}_${selectedFactory}.csv`);
+    link.setAttribute("download", `Respaldo_Pedidos_${selectedDate.replace(/\//g, '-')}_${effectiveFactory}.csv`);
     link.style.visibility = 'hidden';
     document.body.appendChild(link);
     link.click();
@@ -278,13 +285,20 @@ export const StatsTab: React.FC<StatsTabProps> = ({ orders, selectedDate }) => {
             <BarChart3 className="text-orange-600" size={28} /> Tablero ({selectedDate})
         </h2>
         <div className="flex flex-wrap items-center gap-2 justify-center">
-          <div className="bg-white border rounded-xl flex items-center px-3 py-1.5 shadow-sm">
-             <Filter size={14} className="text-slate-400 mr-2" />
-             <select value={selectedFactory} onChange={e => setSelectedFactory(e.target.value)} className="font-bold text-xs uppercase outline-none bg-transparent">
-               <option value="ALL">Todas las Fábricas</option>
-               {PRODUCTION_BRANCHES.map(b => <option key={b.value} value={b.value}>{b.label}</option>)}
-             </select>
-          </div>
+          {isSuperuser ? (
+            <div className="bg-white border rounded-xl flex items-center px-3 py-1.5 shadow-sm">
+               <Filter size={14} className="text-slate-400 mr-2" />
+               <select value={selectedFactory} onChange={e => setSelectedFactory(e.target.value)} className="font-bold text-xs uppercase outline-none bg-transparent">
+                 <option value="ALL">Todas las Fábricas</option>
+                 {PRODUCTION_BRANCHES.map(b => <option key={b.value} value={b.value}>{b.label}</option>)}
+               </select>
+            </div>
+          ) : (
+            <div className="bg-white border border-slate-200 rounded-xl flex items-center px-3 py-1.5 shadow-sm text-xs font-black uppercase text-slate-700">
+               <Lock size={13} className="text-orange-600 mr-1.5" />
+               Fábrica {session.currentProductionBranch}
+            </div>
+          )}
           <button 
             onClick={handleExportCSV}
             className="bg-emerald-600 text-white px-4 py-2 rounded-xl font-black text-[10px] uppercase flex items-center gap-2 hover:bg-emerald-700 shadow-lg shadow-emerald-100 transition-all active:scale-95"
@@ -488,7 +502,7 @@ export const StatsTab: React.FC<StatsTabProps> = ({ orders, selectedDate }) => {
 
           <div className="space-y-3">
             {/* Por Fábrica */}
-            <div className="grid grid-cols-3 gap-2">
+            <div className={`grid gap-2 ${visibleFactoryBranches.length > 1 ? 'grid-cols-3' : 'grid-cols-1'}`}>
               {triplesBreakdown.byFactory.map((f) => (
                 <div key={f.name} className="bg-slate-50/80 px-2.5 py-2 rounded-2xl border border-slate-100">
                   <div className="flex items-center gap-1.5 mb-0.5">
@@ -565,19 +579,25 @@ export const StatsTab: React.FC<StatsTabProps> = ({ orders, selectedDate }) => {
         <div className="bg-white p-6 rounded-[2.5rem] shadow-sm border border-slate-100 space-y-4">
           <div className="flex justify-between items-center">
             <h3 className="font-black text-slate-800 flex items-center gap-2 uppercase text-[11px] tracking-widest">
-              <Factory size={16} className="text-orange-600" /> Comparativa por Fábrica
+              <Factory size={16} className="text-orange-600" /> {isSuperuser ? 'Comparativa por Fábrica' : `Resumen Fábrica ${session.currentProductionBranch}`}
             </h3>
             <span className="text-[10px] font-bold text-slate-400 uppercase">Día completo</span>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className={`grid grid-cols-1 gap-3 ${isSuperuser ? 'sm:grid-cols-3' : ''}`}>
             {factoryComparison.map(fc => {
-              const isSelected = selectedFactory === fc.value;
+              const isSelected = effectiveFactory === fc.value;
               return (
                 <div
                   key={fc.value}
-                  onClick={() => setSelectedFactory(isSelected ? 'ALL' : fc.value)}
-                  className={`p-4 rounded-2xl border cursor-pointer transition-all space-y-3 ${
+                  onClick={() => {
+                    if (isSuperuser) {
+                      setSelectedFactory(selectedFactory === fc.value ? 'ALL' : fc.value);
+                    }
+                  }}
+                  className={`p-4 rounded-2xl border transition-all space-y-3 ${
+                    isSuperuser ? 'cursor-pointer' : ''
+                  } ${
                     isSelected ? 'border-orange-500 bg-orange-50/40 shadow-sm' : 'border-slate-100 bg-slate-50/60 hover:border-orange-200'
                   }`}
                 >

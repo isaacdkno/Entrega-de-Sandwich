@@ -1,9 +1,9 @@
 
 import React, { useState, useEffect } from 'react';
-import { UserSession, Order, PickupBranch, OrderStatus, ProductionBranch, PaymentStatus } from '../types';
+import { UserSession, UserRole, Order, PickupBranch, OrderStatus, ProductionBranch, PaymentStatus } from '../types';
 import { PICKUP_DATES, PICKUP_BRANCHES, PRODUCTION_BRANCHES, PAYMENT_STATUS_OPTIONS } from '../constants';
 import { saveOrder, searchOrders, deleteOrder } from '../services/storageService';
-import { Save, Settings, Loader2, Search, XCircle, Edit3, ChevronDown, AlertCircle, PlusCircle, Clock, Phone, MapPin, StickyNote, Trash2 } from 'lucide-react';
+import { Save, Settings, Loader2, Search, XCircle, Edit3, ChevronDown, AlertCircle, PlusCircle, Clock, Phone, MapPin, StickyNote, Trash2, Lock } from 'lucide-react';
 
 interface LoadTabProps {
   session: UserSession;
@@ -54,7 +54,10 @@ export const LoadTab: React.FC<LoadTabProps> = ({ session, onSessionUpdate, refr
     }
   }, [message]);
 
+  const isSuperuser = session.role === UserRole.SUPERUSER;
+
   const handleSettingsChange = (branch: ProductionBranch) => {
+    if (!isSuperuser) return;
     onSessionUpdate({ ...session, currentProductionBranch: branch });
     setIsSettingsOpen(false);
   };
@@ -64,11 +67,19 @@ export const LoadTab: React.FC<LoadTabProps> = ({ session, onSessionUpdate, refr
     if (!searchId.trim()) return;
     try {
       const results = await searchOrders(searchId, selectedDate, orders);
-      if (results.length === 0) {
+      const allowedResults = isSuperuser
+        ? results
+        : results.filter(r => r.originBranch === session.currentProductionBranch);
+      if (allowedResults.length === 0) {
         setSearchResults([]);
-        setMessage({ type: 'error', text: 'No se encontraron pedidos.' });
+        if (!isSuperuser && results.length > 0) {
+          const otherBranches = Array.from(new Set(results.map(r => r.originBranch))).join(', ');
+          setMessage({ type: 'error', text: `Ese pedido pertenece a otra fábrica (${otherBranches}).` });
+        } else {
+          setMessage({ type: 'error', text: 'No se encontraron pedidos.' });
+        }
       } else {
-        setSearchResults(results);
+        setSearchResults(allowedResults);
       }
     } catch {
       setMessage({ type: 'error', text: 'Error de red.' });
@@ -76,6 +87,7 @@ export const LoadTab: React.FC<LoadTabProps> = ({ session, onSessionUpdate, refr
   };
 
   const loadOrderForEdit = (order: Order) => {
+    if (!isSuperuser && order.originBranch !== session.currentProductionBranch) return;
     setFormData(order);
     setDepositInput(order.deposit.toString());
     setOriginalId(order.id);
@@ -194,19 +206,26 @@ export const LoadTab: React.FC<LoadTabProps> = ({ session, onSessionUpdate, refr
     <div className="flex flex-col h-full max-w-[1250px] mx-auto space-y-2">
       {/* Header Compacto */}
       <div className="flex items-center justify-between gap-4">
-        <button onClick={() => setIsSettingsOpen(!isSettingsOpen)} className="flex items-center gap-2 bg-white px-3 py-1.5 rounded-xl border border-slate-200 shadow-sm text-[10px] font-bold text-slate-700 hover:bg-slate-50 transition-all">
-          <Settings size={14} className="text-orange-600" />
-          Fábrica Origen: <span className="text-orange-600 font-black">{session.currentProductionBranch}</span>
-          <ChevronDown size={12} />
-        </button>
+        {isSuperuser ? (
+          <button type="button" onClick={() => setIsSettingsOpen(!isSettingsOpen)} className="flex items-center gap-2 bg-white px-3 py-1.5 rounded-xl border border-slate-200 shadow-sm text-[10px] font-bold text-slate-700 hover:bg-slate-50 transition-all">
+            <Settings size={14} className="text-orange-600" />
+            Fábrica Origen: <span className="text-orange-600 font-black">{session.currentProductionBranch}</span>
+            <ChevronDown size={12} />
+          </button>
+        ) : (
+          <div className="flex items-center gap-2 bg-white px-3 py-1.5 rounded-xl border border-slate-200 shadow-sm text-[10px] font-bold text-slate-700">
+            <Lock size={13} className="text-orange-600" />
+            Fábrica Asignada: <span className="text-orange-600 font-black">{session.currentProductionBranch}</span>
+          </div>
+        )}
 
-        <button onClick={() => setShowSearchPanel(!showSearchPanel)} className="flex items-center gap-2 bg-white px-4 py-1.5 rounded-xl border border-slate-200 shadow-sm text-[10px] font-black text-slate-600 uppercase tracking-widest hover:bg-slate-50 transition-all">
+        <button type="button" onClick={() => setShowSearchPanel(!showSearchPanel)} className="flex items-center gap-2 bg-white px-4 py-1.5 rounded-xl border border-slate-200 shadow-sm text-[10px] font-black text-slate-600 uppercase tracking-widest hover:bg-slate-50 transition-all">
           <Search size={14} />
           {showSearchPanel ? 'Cerrar Buscador' : 'BUSCAR / EDITAR COMANDA'}
         </button>
       </div>
 
-      {isSettingsOpen && (
+      {isSuperuser && isSettingsOpen && (
         <div className="p-2 bg-orange-50 rounded-xl border border-orange-100 animate-fade-in flex flex-wrap gap-2">
           {PRODUCTION_BRANCHES.map(b => (
             <button key={b.value} onClick={() => handleSettingsChange(b.value)} className={`px-3 py-1.5 rounded-lg text-[9px] font-black uppercase transition-all ${session.currentProductionBranch === b.value ? 'bg-orange-600 text-white shadow-md' : 'bg-white border text-slate-500 hover:bg-slate-50'}`}>
@@ -229,11 +248,16 @@ export const LoadTab: React.FC<LoadTabProps> = ({ session, onSessionUpdate, refr
                 return (
                   <div key={r.id} className="bg-white rounded-lg p-2 border border-blue-100 flex justify-between items-center gap-2 shadow-sm">
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-1.5 flex-wrap">
                         <span className="font-black text-slate-900 text-[11px]">#{r.id}</span>
                         <span className={`text-[9px] px-1.5 py-0.5 rounded font-black ${isOtherDate ? 'bg-amber-100 text-amber-800 border border-amber-200' : 'bg-slate-100 text-slate-600'}`}>
                           {r.pickupDate}
                         </span>
+                        {isSuperuser && (
+                          <span className="text-[8px] px-1.5 py-0.5 rounded font-black uppercase bg-orange-50 text-orange-700 border border-orange-100">
+                            {r.originBranch}
+                          </span>
+                        )}
                       </div>
                       <p className="text-[9px] text-slate-500 uppercase truncate mt-0.5">{r.customerName}</p>
                     </div>
