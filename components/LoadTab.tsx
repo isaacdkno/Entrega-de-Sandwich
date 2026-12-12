@@ -185,7 +185,7 @@ export const LoadTab: React.FC<LoadTabProps> = ({ session, onSessionUpdate, refr
       </div>
 
       {isSettingsOpen && (
-        <div className="p-2 bg-orange-50 rounded-xl border border-orange-100 animate-fade-in flex gap-2">
+        <div className="p-2 bg-orange-50 rounded-xl border border-orange-100 animate-fade-in flex flex-wrap gap-2">
           {PRODUCTION_BRANCHES.map(b => (
             <button key={b.value} onClick={() => handleSettingsChange(b.value)} className={`px-3 py-1.5 rounded-lg text-[9px] font-black uppercase transition-all ${session.currentProductionBranch === b.value ? 'bg-orange-600 text-white shadow-md' : 'bg-white border text-slate-500 hover:bg-slate-50'}`}>
               {b.label}

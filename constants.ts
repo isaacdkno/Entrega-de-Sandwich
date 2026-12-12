@@ -70,6 +70,7 @@ export const PICKUP_BRANCHES = [
 export const PRODUCTION_BRANCHES = [
   { value: ProductionBranch.CENTRAL, label: 'Fabrica Central' },
   { value: ProductionBranch.ACONQUIJA, label: 'Fabrica Aconquija' },
+  { value: ProductionBranch.SIN_GLUTEN, label: 'Fabrica Sin Gluten' },
 ];
 
 export const PAYMENT_STATUS_OPTIONS = [

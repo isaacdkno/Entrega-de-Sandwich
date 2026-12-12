@@ -1,5 +1,5 @@
 import { jsPDF } from "jspdf";
-import { Order, PaymentStatus } from "../types";
+import { Order, PaymentStatus, ProductionBranch } from "../types";
 
 export const generateTicketPDF = (order: Order) => {
   // Configuración para impresora térmica (80mm ancho)
@@ -57,7 +57,10 @@ export const generateTicketPDF = (order: Order) => {
   // Sucursal Retiro y Fábrica
   doc.text(`Retira: ${order.pickupBranch}`, margin, y);
   y += 5;
-  doc.text(`Fabrica: ${order.originBranch}`, margin, y);
+  const factoryText = order.originBranch === ProductionBranch.SIN_GLUTEN
+    ? "*** SIN GLUTEN ***"
+    : order.originBranch;
+  doc.text(`Fabrica: ${factoryText}`, margin, y);
   y += 5;
 
   doc.line(margin, y, margin + width, y);

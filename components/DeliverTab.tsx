@@ -254,7 +254,12 @@ export const DeliverTab: React.FC<DeliverTabProps> = ({ orders, refreshData, sel
             filteredOrders.map(order => {
               const statusStyle = getStatusHeader(order);
               const isDelivered = order.status === OrderStatus.DELIVERED;
-              const isCentral = order.originBranch === ProductionBranch.CENTRAL;
+              const factoryBadgeStyle =
+                order.originBranch === ProductionBranch.CENTRAL
+                  ? 'bg-sky-50 text-sky-700 border-sky-100'
+                  : order.originBranch === ProductionBranch.SIN_GLUTEN
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    : 'bg-purple-50 text-purple-700 border-purple-100';
               const deliveryTime = formatDeliveryTime(order.deliveredAt);
               
               return (
@@ -269,7 +274,7 @@ export const DeliverTab: React.FC<DeliverTabProps> = ({ orders, refreshData, sel
                         <h3 className="text-lg sm:text-2xl font-black text-slate-900 leading-tight uppercase tracking-tighter truncate">{order.customerName}</h3>
                         <div className="flex flex-wrap items-center gap-2 mt-1 sm:mt-2">
                             <span className="text-2xl sm:text-4xl font-mono font-black text-slate-900 tracking-tighter">#{order.id}</span>
-                            <span className={`text-[8px] sm:text-[9px] px-1.5 sm:px-2 py-0.5 rounded-full font-black border uppercase flex items-center gap-1 ${isCentral ? 'bg-sky-50 text-sky-700 border-sky-100' : 'bg-purple-50 text-purple-700 border-purple-100'}`}>
+                            <span className={`text-[8px] sm:text-[9px] px-1.5 sm:px-2 py-0.5 rounded-full font-black border uppercase flex items-center gap-1 ${factoryBadgeStyle}`}>
                                   <Factory size={8} className="sm:w-2.5 sm:h-2.5" /> {order.originBranch.replace('Fabrica ', '')}
                             </span>
                         </div>

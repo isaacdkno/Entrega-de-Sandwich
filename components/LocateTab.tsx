@@ -148,10 +148,12 @@ export const LocateTab: React.FC<LocateTabProps> = ({ orders, refreshData, selec
       const rawPkgVal = packageInputs[order.id] ?? (order.packageCount ? order.packageCount.toString() : '');
       const currentValuePkg = rawPkgVal === '0' ? '' : rawPkgVal;
 
-      const isCentral = order.originBranch === ProductionBranch.CENTRAL;
-      const factoryBadgeStyle = isCentral 
-        ? 'bg-sky-100 text-sky-800 border-sky-200' 
-        : 'bg-purple-100 text-purple-800 border-purple-200';
+      const factoryBadgeStyle =
+        order.originBranch === ProductionBranch.CENTRAL
+          ? 'bg-sky-100 text-sky-800 border-sky-200'
+          : order.originBranch === ProductionBranch.SIN_GLUTEN
+            ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
+            : 'bg-purple-100 text-purple-800 border-purple-200';
 
       return (
         <div key={order.id} className={`bg-white p-4 rounded-xl shadow-sm border-l-4 flex flex-col gap-3 animate-fade-in ${mode === 'edit' ? 'border-blue-500' : 'border-orange-500'}`}>

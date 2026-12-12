@@ -10,6 +10,7 @@ export enum PickupBranch {
 export enum ProductionBranch {
   CENTRAL = 'Central',
   ACONQUIJA = 'Aconquija',
+  SIN_GLUTEN = 'Sin Gluten',
 }
 
 export enum OrderStatus {

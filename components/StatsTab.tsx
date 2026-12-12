@@ -144,15 +144,23 @@ export const StatsTab: React.FC<StatsTabProps> = ({ orders, selectedDate }) => {
   const triplesBreakdown = useMemo(() => {
     const total = stats.totalTriples;
 
+    const factoryColors: Record<string, string> = {
+      [ProductionBranch.CENTRAL]: '#2563eb',
+      [ProductionBranch.ACONQUIJA]: '#f97316',
+      [ProductionBranch.SIN_GLUTEN]: '#10b981',
+    };
+    const fallbackFactoryColors = ['#0ea5e9', '#ec4899', '#64748b'];
+
     const byFactory = PRODUCTION_BRANCHES.map((fb, idx) => {
       const value = displayedOrders
         .filter(o => o.originBranch === fb.value)
         .reduce((acc, o) => acc + o.qtyTriples, 0);
       return {
         name: fb.label,
+        shortName: fb.value,
         value,
         pct: total > 0 ? Math.round((value / total) * 100) : 0,
-        color: idx === 0 ? '#2563eb' : '#f97316',
+        color: factoryColors[fb.value] || fallbackFactoryColors[idx % fallbackFactoryColors.length],
       };
     });
 
@@ -480,12 +488,12 @@ export const StatsTab: React.FC<StatsTabProps> = ({ orders, selectedDate }) => {
 
           <div className="space-y-3">
             {/* Por Fábrica */}
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-3 gap-2">
               {triplesBreakdown.byFactory.map((f) => (
-                <div key={f.name} className="bg-slate-50/80 px-3 py-2 rounded-2xl border border-slate-100">
+                <div key={f.name} className="bg-slate-50/80 px-2.5 py-2 rounded-2xl border border-slate-100">
                   <div className="flex items-center gap-1.5 mb-0.5">
                     <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: f.color }} />
-                    <p className="text-[9px] font-black text-slate-500 uppercase tracking-wider truncate">{f.name}</p>
+                    <p className="text-[9px] font-black text-slate-500 uppercase tracking-wider truncate" title={f.name}>{f.shortName}</p>
                   </div>
                   <div className="flex items-baseline justify-between gap-1">
                     <span className="text-base font-black text-slate-800">{f.value.toLocaleString('es-AR')}</span>
@@ -562,7 +570,7 @@ export const StatsTab: React.FC<StatsTabProps> = ({ orders, selectedDate }) => {
             <span className="text-[10px] font-bold text-slate-400 uppercase">Día completo</span>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             {factoryComparison.map(fc => {
               const isSelected = selectedFactory === fc.value;
               return (
