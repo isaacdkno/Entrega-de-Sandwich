@@ -264,9 +264,25 @@ export const DeliverTab: React.FC<DeliverTabProps> = ({ orders, refreshData, sel
               
               return (
               <div key={order.id} className={`bg-white rounded-2xl shadow-md overflow-hidden border transition-all ${isDelivered ? 'border-teal-100 opacity-60' : 'border-slate-200'}`}>
-                 <div className={`p-1.5 sm:p-2 text-center text-white font-black text-[9px] sm:text-[10px] tracking-[0.2em] uppercase ${statusStyle.color}`}>
-                    {statusStyle.text}
-                 </div>
+                 {!isDelivered && order.location ? (
+                   <div className={`px-4 py-3 sm:px-6 sm:py-3.5 text-white flex flex-wrap items-center justify-center gap-2.5 sm:gap-4 ${statusStyle.color}`}>
+                     <span className="font-black text-xs sm:text-base tracking-[0.18em] uppercase opacity-95">
+                       UBICACIÓN:
+                     </span>
+                     <span className="bg-white text-slate-900 font-mono font-black text-3xl sm:text-5xl leading-none px-4 sm:px-6 py-1.5 sm:py-2 rounded-xl shadow-md tracking-wider uppercase break-words text-center">
+                       {order.location}
+                     </span>
+                     {order.status === OrderStatus.IN_SEARCH && (
+                       <span className="text-[10px] sm:text-xs font-black uppercase tracking-wider bg-black/25 px-2.5 py-1 rounded-lg">
+                         En búsqueda • Ticket impreso
+                       </span>
+                     )}
+                   </div>
+                 ) : (
+                   <div className={`px-4 py-2.5 sm:py-3 text-center text-white font-black text-xs sm:text-base tracking-[0.2em] uppercase ${statusStyle.color}`}>
+                     {isDelivered && order.location ? `ENTREGADO • UBICACIÓN: ${order.location}` : statusStyle.text}
+                   </div>
+                 )}
                  
                  <div className="p-4 sm:p-5">
                    <div className="flex justify-between items-start mb-3 sm:mb-4">
