@@ -1,11 +1,11 @@
 
 import React, { useState, useMemo, useEffect } from 'react';
-import { Order, OrderStatus, PaymentStatus, ProductionBranch, UserRole, UserSession } from '../types';
+import { Order, OrderStatus, PaymentStatus, PickupBranch, ProductionBranch, UserRole, UserSession } from '../types';
 import { markOrderDelivered, markOrderInSearch, searchOrders } from '../services/storageService';
 import { matchesOrderSearch, isExactOrderIdMatch } from '../services/searchUtils';
 import { generateTicketPDF } from '../services/pdfService';
 import { PRODUCTION_BRANCHES, PICKUP_BRANCHES } from '../constants';
-import { Search, Printer, Filter, Loader2, PackageCheck, MapPin, Package, Factory, RefreshCw, Phone, SearchCode, Clock, Calendar, AlertTriangle } from 'lucide-react';
+import { Search, Printer, Filter, Loader2, PackageCheck, MapPin, Package, Factory, RefreshCw, Phone, SearchCode, Clock, Calendar, Store, Truck, Lock } from 'lucide-react';
 
 interface DeliverTabProps {
   session: UserSession;
@@ -121,6 +121,23 @@ export const DeliverTab: React.FC<DeliverTabProps> = ({ session, orders, refresh
       if (order.status === OrderStatus.IN_SEARCH) return { color: 'bg-amber-600', text: `EN BÚSQUEDA (TICKET IMPRESO) • ${order.location || ''}` };
       if (order.location) return { color: 'bg-green-600', text: `UBICACIÓN: ${order.location}` };
       return { color: 'bg-red-500', text: 'SIN UBICACIÓN' };
+  };
+
+  const getPickupBranchBadge = (branch: PickupBranch | string) => {
+      switch (branch) {
+        case PickupBranch.CENTRAL:
+          return { className: 'bg-blue-100 text-blue-900 border-blue-300', isDelivery: false };
+        case PickupBranch.BUENOS_AIRES:
+          return { className: 'bg-teal-100 text-teal-900 border-teal-300', isDelivery: false };
+        case PickupBranch.ACONQUIJA:
+          return { className: 'bg-amber-100 text-amber-950 border-amber-400', isDelivery: false };
+        case PickupBranch.OPEN_PLAZA:
+          return { className: 'bg-violet-100 text-violet-900 border-violet-300', isDelivery: false };
+        case PickupBranch.REPARTO:
+          return { className: 'bg-rose-100 text-rose-900 border-rose-300', isDelivery: true };
+        default:
+          return { className: 'bg-slate-200 text-slate-800 border-slate-300', isDelivery: false };
+      }
   };
 
   const formatDeliveryTime = (isoString: string | null) => {
@@ -268,16 +285,11 @@ export const DeliverTab: React.FC<DeliverTabProps> = ({ session, orders, refresh
                   : order.originBranch === ProductionBranch.SIN_GLUTEN
                     ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                     : 'bg-purple-50 text-purple-700 border-purple-100';
+              const pickupBadge = getPickupBranchBadge(order.pickupBranch);
               const deliveryTime = formatDeliveryTime(order.deliveredAt);
               
               return (
-              <div key={order.id} className={`bg-white rounded-2xl shadow-md overflow-hidden border-2 transition-all ${isDelivered ? 'border-teal-100 opacity-60' : isOtherFactory ? 'border-amber-400' : 'border-slate-200'}`}>
-                 {isOtherFactory && (
-                   <div className="bg-amber-500 text-slate-950 px-4 py-2 text-center font-black text-xs sm:text-sm uppercase tracking-wider flex items-center justify-center gap-2 border-b border-amber-600/30">
-                     <AlertTriangle size={18} className="shrink-0" />
-                     <span>Pedido de otra Fábrica • Corresponde a Fábrica {order.originBranch}</span>
-                   </div>
-                 )}
+              <div key={order.id} className={`bg-white rounded-2xl shadow-md overflow-hidden border transition-all ${isDelivered ? 'border-teal-100 opacity-60' : 'border-slate-200'}`}>
                  {!isDelivered && order.location ? (
                    <div className={`px-4 py-3 sm:px-6 sm:py-3.5 text-white flex flex-wrap items-center justify-center gap-2.5 sm:gap-4 ${statusStyle.color}`}>
                      <span className="font-black text-xs sm:text-base tracking-[0.18em] uppercase opacity-95">
@@ -317,8 +329,18 @@ export const DeliverTab: React.FC<DeliverTabProps> = ({ session, orders, refresh
                    </div>
 
                    <div className="bg-slate-50 p-3 sm:p-4 rounded-xl mb-3 sm:mb-4 space-y-2 sm:space-y-3 border border-slate-100">
-                      <div className="flex justify-between border-b border-slate-200 pb-2">
-                          <span className="text-slate-500 font-bold text-[10px] sm:text-xs uppercase tracking-wider">RETIRO: <b className="text-slate-900">{order.pickupBranch}</b></span>
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2.5">
+                          <div className="flex items-center gap-2">
+                              <span className="text-slate-500 font-black text-[10px] sm:text-xs uppercase tracking-wider">RETIRO:</span>
+                              <span className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-lg text-xs sm:text-sm font-black uppercase tracking-wide border shadow-sm ${pickupBadge.className}`}>
+                                  {pickupBadge.isDelivery ? (
+                                    <Truck size={14} className="shrink-0" />
+                                  ) : (
+                                    <Store size={14} className="shrink-0" />
+                                  )}
+                                  {order.pickupBranch}
+                              </span>
+                          </div>
                           <div className="flex gap-2 sm:gap-4">
                                <span className="font-black text-blue-600 text-sm sm:text-lg">{order.qtyTriples}T</span>
                                <span className="font-black text-orange-600 text-sm sm:text-lg">{order.qtySimples}S</span>
@@ -365,10 +387,10 @@ export const DeliverTab: React.FC<DeliverTabProps> = ({ session, orders, refresh
                       ) : isOtherFactory ? (
                            <button
                              disabled
-                             className="flex-1 py-3 sm:py-4 px-3 rounded-xl font-black bg-amber-50 text-amber-800 border-2 border-amber-300 cursor-not-allowed flex items-center justify-center gap-2 uppercase tracking-wider text-xs sm:text-sm text-center"
+                             className="flex-1 bg-slate-100 text-slate-400 py-3 sm:py-4 px-3 rounded-xl font-black border border-slate-200 cursor-not-allowed flex items-center justify-center gap-2 uppercase tracking-widest text-[10px] sm:text-xs text-center"
                            >
-                             <AlertTriangle size={20} className="shrink-0 text-amber-600" />
-                             Pedido de otra Fábrica ({order.originBranch})
+                             <Lock size={15} className="shrink-0" />
+                             Entrega bloqueada
                            </button>
                       ) : order.location ? (
                           <button 
