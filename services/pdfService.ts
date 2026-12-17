@@ -17,9 +17,10 @@ export const generateTicketPDF = (order: Order) => {
   const width = 72; // 80 - 2*margin
 
   // --- CABECERA ---
-  doc.setFontSize(14);
-  doc.text("SÁNDWICH MANAGER", 40, y, { align: "center" });
-  y += 6;
+  doc.setFontSize(11);
+  const headerTitle = doc.splitTextToSize("SISTEMA DE GESTIÓN DE ENTREGAS", width);
+  doc.text(headerTitle, 40, y, { align: "center" });
+  y += headerTitle.length * 5 + 1;
   
   doc.setFontSize(12);
   doc.text(`Comanda #: ${order.id}`, 40, y, { align: "center" });

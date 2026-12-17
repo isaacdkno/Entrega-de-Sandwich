@@ -125,8 +125,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin }) => {
           <div className="bg-orange-100 w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-4">
             <ChefHat className="text-orange-600" size={32} />
           </div>
-          <h1 className="text-2xl font-bold text-slate-800">Sándwich Manager</h1>
-          <p className="text-slate-500">Sistema de Gestión de Pedidos</p>
+          <h1 className="text-2xl font-bold text-slate-800">Sistema de Gestión de Entregas</h1>
+          <p className="text-slate-500 mt-1">Control y Seguimiento de Pedidos</p>
         </div>
 
         <div className="flex bg-slate-100 p-1 rounded-xl mb-6">

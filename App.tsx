@@ -290,7 +290,7 @@ const App: React.FC = () => {
              <Menu size={20} className="text-white" />
           </div>
           <div>
-            <h1 className="font-black text-sm sm:text-lg tracking-tight leading-none">SÁNDWICH PRO</h1>
+            <h1 className="font-black text-xs sm:text-base md:text-lg tracking-tight leading-tight uppercase">Sistema de Gestión de Entregas</h1>
             <p className="text-[10px] text-orange-400 font-bold uppercase tracking-widest">
               {session.role} • {session.role === UserRole.SUPERUSER ? 'Todas las Fábricas' : `Fábrica ${session.currentProductionBranch}`}
             </p>
