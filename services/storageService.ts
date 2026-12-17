@@ -1,6 +1,6 @@
 
 import { Order, OrderStatus, UserSession, UserRole, AppUser, PaymentStatus, ProductionBranch } from '../types';
-import { STORAGE_KEY_SESSION } from '../constants';
+import { STORAGE_KEY_SESSION, is2025Date } from '../constants';
 import { supabase, isSupabaseConfigured } from './client';
 import {
   normalizeSearchText,
@@ -244,8 +244,16 @@ const mapToDb = (order: Order) => ({
  * Trae todos los pedidos de una fecha.
  * Implementa paginación automática para superar el límite de 1000 registros.
  */
-export const getOrders = async (dateFilter?: string): Promise<Order[]> => {
+export const getOrders = async (
+  dateFilter?: string,
+  options?: { include2025?: boolean }
+): Promise<Order[]> => {
   if (!isSupabaseConfigured()) return [];
+  const include2025 = options?.include2025 ?? false;
+
+  if (!include2025 && dateFilter && is2025Date(dateFilter)) {
+    return [];
+  }
   
   let allOrders: any[] = [];
   let from = 0;
@@ -257,6 +265,8 @@ export const getOrders = async (dateFilter?: string): Promise<Order[]> => {
     
     if (dateFilter) {
       query = query.eq('pickup_date', dateFilter);
+    } else if (!include2025) {
+      query = query.not('pickup_date', 'like', '%/2025');
     }
     
     const { data, error } = await query
@@ -278,15 +288,18 @@ export const getOrders = async (dateFilter?: string): Promise<Order[]> => {
     }
   }
   
-  return allOrders.map(mapFromDb);
+  const mapped = allOrders.map(mapFromDb);
+  return include2025 ? mapped : mapped.filter(o => !is2025Date(o.pickupDate));
 };
 
 export const searchOrders = async (
   term: string,
   preferredDate?: string,
-  localOrders: Order[] = []
+  localOrders: Order[] = [],
+  options?: { include2025?: boolean }
 ): Promise<Order[]> => {
   if (!isSupabaseConfigured()) return [];
+  const include2025 = options?.include2025 ?? false;
   const safeTerm = term.replace(/[,()*\\"]/g, ' ').replace(/\s+/g, ' ').trim();
   const cleanNoHash = safeTerm.replace(/^#+/, '').trim();
   if (!cleanNoHash) return [];
@@ -315,18 +328,27 @@ export const searchOrders = async (
     );
   }
 
+  let idQuery = supabase
+    .from('orders')
+    .select('*')
+    .or(Array.from(idFilters).join(','));
+
+  let textQuery = supabase
+    .from('orders')
+    .select('*')
+    .or(textFilters.join(','));
+
+  if (!include2025) {
+    idQuery = idQuery.not('pickup_date', 'like', '%/2025');
+    textQuery = textQuery.not('pickup_date', 'like', '%/2025');
+  }
+
   const [idRes, textRes] = await Promise.all([
-    supabase
-      .from('orders')
-      .select('*')
-      .or(Array.from(idFilters).join(','))
+    idQuery
       .order('created_at', { ascending: false })
       .order('id', { ascending: true })
       .limit(50),
-    supabase
-      .from('orders')
-      .select('*')
-      .or(textFilters.join(','))
+    textQuery
       .order('created_at', { ascending: false })
       .order('id', { ascending: true })
       .limit(100),
@@ -339,6 +361,7 @@ export const searchOrders = async (
 
   // Incluir coincidencias en memoria (soporta tildes en BD: GÓMEZ <-> GOMEZ)
   for (const localOrder of localOrders) {
+    if (!include2025 && is2025Date(localOrder.pickupDate)) continue;
     if (matchesOrderSearch(localOrder, cleanNoHash, { includePhone: true })) {
       mergedMap.set(localOrder.id, localOrder);
     }
@@ -346,11 +369,13 @@ export const searchOrders = async (
 
   for (const row of idRes.data || []) {
     const mapped = mapFromDb(row);
+    if (!include2025 && is2025Date(mapped.pickupDate)) continue;
     mergedMap.set(mapped.id, mapped);
   }
 
   for (const row of textRes.data || []) {
     const mapped = mapFromDb(row);
+    if (!include2025 && is2025Date(mapped.pickupDate)) continue;
     if (!mergedMap.has(mapped.id)) {
       mergedMap.set(mapped.id, mapped);
     }
@@ -375,8 +400,17 @@ export const searchOrders = async (
   });
 };
 
-export const saveOrder = async (order: Order, isUpdate: boolean = false, oldId?: string): Promise<void> => {
+export const saveOrder = async (
+  order: Order,
+  isUpdate: boolean = false,
+  oldId?: string,
+  options?: { include2025?: boolean }
+): Promise<void> => {
   if (!isSupabaseConfigured()) throw new Error("Base de datos no conectada");
+  const include2025 = options?.include2025 ?? false;
+  if (!include2025 && is2025Date(order.pickupDate)) {
+    throw new Error("Los datos del 2025 están apagados. Actívelos con contraseña para operar en fechas 2025.");
+  }
   const normalizedOrder: Order = {
     ...order,
     id: order.id.trim(),

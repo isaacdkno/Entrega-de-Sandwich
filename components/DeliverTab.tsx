@@ -4,7 +4,7 @@ import { Order, OrderStatus, PaymentStatus, PickupBranch, ProductionBranch, User
 import { markOrderDelivered, markOrderInSearch, searchOrders } from '../services/storageService';
 import { matchesOrderSearch, isExactOrderIdMatch } from '../services/searchUtils';
 import { generateTicketPDF } from '../services/pdfService';
-import { PRODUCTION_BRANCHES, PICKUP_BRANCHES } from '../constants';
+import { PRODUCTION_BRANCHES, PICKUP_BRANCHES, is2025Date } from '../constants';
 import { Search, Printer, Filter, Loader2, PackageCheck, MapPin, Package, Factory, RefreshCw, Phone, SearchCode, Clock, Calendar, Store, Truck, Lock } from 'lucide-react';
 
 interface DeliverTabProps {
@@ -13,9 +13,17 @@ interface DeliverTabProps {
   refreshData: () => void;
   selectedDate: string;
   onSelectDate?: (date: string) => void;
+  include2025?: boolean;
 }
 
-export const DeliverTab: React.FC<DeliverTabProps> = ({ session, orders, refreshData, selectedDate, onSelectDate }) => {
+export const DeliverTab: React.FC<DeliverTabProps> = ({
+  session,
+  orders,
+  refreshData,
+  selectedDate,
+  onSelectDate,
+  include2025 = false,
+}) => {
   const isSuperuser = session.role === UserRole.SUPERUSER;
   const [searchTerm, setSearchTerm] = useState('');
   const [filterBranch, setFilterBranch] = useState('');
@@ -30,11 +38,17 @@ export const DeliverTab: React.FC<DeliverTabProps> = ({ session, orders, refresh
     setCrossDateResults(null);
   }, [searchTerm, selectedDate]);
 
+  useEffect(() => {
+    if (!include2025) {
+      setCrossDateResults(prev => (prev ? prev.filter(o => !is2025Date(o.pickupDate)) : null));
+    }
+  }, [include2025]);
+
   const handleSearchOtherDates = async () => {
     if (!searchTerm.trim()) return;
     setIsSearchingOtherDates(true);
     try {
-      const found = await searchOrders(searchTerm, selectedDate, orders);
+      const found = await searchOrders(searchTerm, selectedDate, orders, { include2025 });
       setCrossDateResults(found.filter(o => o.pickupDate !== selectedDate));
     } catch {
       setCrossDateResults([]);

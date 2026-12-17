@@ -3,7 +3,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { Order, OrderStatus, ProductionBranch, UserRole, UserSession } from '../types';
 import { updateOrderLocation, searchOrders } from '../services/storageService';
 import { matchesOrderSearch, isExactOrderIdMatch } from '../services/searchUtils';
-import { PRODUCTION_BRANCHES } from '../constants';
+import { PRODUCTION_BRANCHES, is2025Date } from '../constants';
 import { MapPin, Search, Loader2, Package, Edit3, ArrowLeft, RefreshCw, Factory, Filter, Keyboard, Calendar, Lock } from 'lucide-react';
 
 interface LocateTabProps {
@@ -12,9 +12,17 @@ interface LocateTabProps {
   refreshData: () => void;
   selectedDate: string;
   onSelectDate?: (date: string) => void;
+  include2025?: boolean;
 }
 
-export const LocateTab: React.FC<LocateTabProps> = ({ session, orders, refreshData, selectedDate, onSelectDate }) => {
+export const LocateTab: React.FC<LocateTabProps> = ({
+  session,
+  orders,
+  refreshData,
+  selectedDate,
+  onSelectDate,
+  include2025 = false,
+}) => {
   const isSuperuser = session.role === UserRole.SUPERUSER;
   const [mode, setMode] = useState<'locate' | 'edit'>('locate');
   const [searchTerm, setSearchTerm] = useState('');
@@ -32,11 +40,17 @@ export const LocateTab: React.FC<LocateTabProps> = ({ session, orders, refreshDa
     setCrossDateResults(null);
   }, [searchTerm, selectedDate]);
 
+  useEffect(() => {
+    if (!include2025) {
+      setCrossDateResults(prev => (prev ? prev.filter(o => !is2025Date(o.pickupDate)) : null));
+    }
+  }, [include2025]);
+
   const handleSearchOtherDates = async () => {
     if (!searchTerm.trim()) return;
     setIsSearchingOtherDates(true);
     try {
-      const found = await searchOrders(searchTerm, selectedDate, orders);
+      const found = await searchOrders(searchTerm, selectedDate, orders, { include2025 });
       setCrossDateResults(
         found.filter(
           o =>

@@ -1,7 +1,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { UserSession, UserRole, Order, PickupBranch, OrderStatus, ProductionBranch, PaymentStatus } from '../types';
-import { PICKUP_DATES, PICKUP_BRANCHES, PRODUCTION_BRANCHES, PAYMENT_STATUS_OPTIONS } from '../constants';
+import { ACTIVE_PICKUP_DATES, is2025Date, PICKUP_BRANCHES, PRODUCTION_BRANCHES, PAYMENT_STATUS_OPTIONS } from '../constants';
 import { saveOrder, searchOrders, deleteOrder } from '../services/storageService';
 import { Save, Settings, Loader2, Search, XCircle, Edit3, ChevronDown, AlertCircle, PlusCircle, Clock, Phone, MapPin, StickyNote, Trash2, Lock } from 'lucide-react';
 
@@ -10,12 +10,22 @@ interface LoadTabProps {
   onSessionUpdate: (session: UserSession) => void;
   refreshData: () => void;
   selectedDate: string;
+  availableDates?: string[];
+  include2025?: boolean;
   orders?: Order[];
 }
 
 const QUICK_TIMES = ['12:00', '13:00', '14:00', '20:00', '21:00', '22:00'];
 
-export const LoadTab: React.FC<LoadTabProps> = ({ session, onSessionUpdate, refreshData, selectedDate, orders = [] }) => {
+export const LoadTab: React.FC<LoadTabProps> = ({
+  session,
+  onSessionUpdate,
+  refreshData,
+  selectedDate,
+  availableDates = ACTIVE_PICKUP_DATES,
+  include2025 = false,
+  orders = [],
+}) => {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [showSearchPanel, setShowSearchPanel] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -26,7 +36,7 @@ export const LoadTab: React.FC<LoadTabProps> = ({ session, onSessionUpdate, refr
   const [depositInput, setDepositInput] = useState('0');
 
   const [formData, setFormData] = useState<Partial<Order>>({
-    pickupDate: selectedDate || PICKUP_DATES[0],
+    pickupDate: selectedDate || availableDates[0],
     pickupTime: '',
     qtyTriples: 0,
     qtySimples: 0,
@@ -48,6 +58,36 @@ export const LoadTab: React.FC<LoadTabProps> = ({ session, onSessionUpdate, refr
   }, [selectedDate, isEditing]);
 
   useEffect(() => {
+    if (!include2025) {
+      setSearchResults(prev => prev.filter(r => !is2025Date(r.pickupDate)));
+      if (isEditing && is2025Date(formData.pickupDate)) {
+        setIsEditing(false);
+        setOriginalId(null);
+        setFormData({
+          pickupDate: !is2025Date(selectedDate) ? selectedDate : ACTIVE_PICKUP_DATES[0],
+          pickupTime: '',
+          qtyTriples: 0,
+          qtySimples: 0,
+          deposit: 0,
+          paymentStatus: PaymentStatus.UNPAID,
+          pickupBranch: PickupBranch.CENTRAL,
+          id: '',
+          customerName: '',
+          address: '',
+          phone: '',
+          notes: '',
+        });
+        setDepositInput('0');
+      } else if (is2025Date(formData.pickupDate)) {
+        setFormData(prev => ({
+          ...prev,
+          pickupDate: !is2025Date(selectedDate) ? selectedDate : ACTIVE_PICKUP_DATES[0],
+        }));
+      }
+    }
+  }, [include2025, isEditing, formData.pickupDate, selectedDate]);
+
+  useEffect(() => {
     if (message) {
       const timer = setTimeout(() => setMessage(null), 5000);
       return () => clearTimeout(timer);
@@ -66,7 +106,7 @@ export const LoadTab: React.FC<LoadTabProps> = ({ session, onSessionUpdate, refr
     e.preventDefault();
     if (!searchId.trim()) return;
     try {
-      const results = await searchOrders(searchId, selectedDate, orders);
+      const results = await searchOrders(searchId, selectedDate, orders, { include2025 });
       const allowedResults = isSuperuser
         ? results
         : results.filter(r => r.originBranch === session.currentProductionBranch);
@@ -101,7 +141,7 @@ export const LoadTab: React.FC<LoadTabProps> = ({ session, onSessionUpdate, refr
     setIsEditing(false);
     setOriginalId(null);
     setFormData({
-        pickupDate: selectedDate || PICKUP_DATES[0], pickupTime: '', qtyTriples: 0, qtySimples: 0, deposit: 0,
+        pickupDate: selectedDate || availableDates[0], pickupTime: '', qtyTriples: 0, qtySimples: 0, deposit: 0,
         paymentStatus: PaymentStatus.UNPAID, pickupBranch: PickupBranch.CENTRAL, id: '', customerName: '',
         address: '', phone: '', notes: ''
     });
@@ -174,7 +214,7 @@ export const LoadTab: React.FC<LoadTabProps> = ({ session, onSessionUpdate, refr
         createdBy: isEditing && formData.createdBy ? formData.createdBy : session.email,
       } as Order;
 
-      await saveOrder(newOrder, isEditing, originalId || undefined);
+      await saveOrder(newOrder, isEditing, originalId || undefined, { include2025 });
       setMessage({ type: 'success', text: `Guardado exitoso #${newOrder.id}` });
       refreshData();
       if (isEditing) handleCancelEdit();
@@ -311,9 +351,26 @@ export const LoadTab: React.FC<LoadTabProps> = ({ session, onSessionUpdate, refr
               <input id="comanda-id" type="text" required placeholder="Ej: 0542" className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-2xl font-black text-sm focus:bg-white focus:border-orange-500 outline-none transition-all shadow-sm" value={formData.id || ''} onChange={e => setFormData({...formData, id: e.target.value})} onKeyDown={focusField('load-pickup-time')} disabled={isSaving} />
             </div>
             <div className="space-y-1">
-              <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">2. FECHA DE RETIRO</label>
-              <select id="load-pickup-date" className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-2xl font-black text-sm outline-none focus:bg-white focus:border-orange-500 transition-all shadow-sm cursor-pointer" value={formData.pickupDate} onChange={e => setFormData({...formData, pickupDate: e.target.value as any})} onKeyDown={focusField('load-pickup-time')} disabled={isSaving}>
-                {PICKUP_DATES.map(d => <option key={d} value={d}>{d}</option>)}
+              <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">
+                2. FECHA DE RETIRO {is2025Date(formData.pickupDate) && <span className="text-amber-600">(ARCHIVO 2025)</span>}
+              </label>
+              <select
+                id="load-pickup-date"
+                className={`w-full p-2.5 border rounded-2xl font-black text-sm outline-none focus:bg-white transition-all shadow-sm cursor-pointer ${
+                  is2025Date(formData.pickupDate)
+                    ? 'bg-amber-50 border-amber-400 text-amber-900 focus:border-amber-500'
+                    : 'bg-slate-50 border-slate-200 focus:border-orange-500'
+                }`}
+                value={formData.pickupDate}
+                onChange={e => setFormData({...formData, pickupDate: e.target.value as any})}
+                onKeyDown={focusField('load-pickup-time')}
+                disabled={isSaving}
+              >
+                {availableDates.map(d => (
+                  <option key={d} value={d}>
+                    {is2025Date(d) ? `${d} (Archivo 2025)` : d}
+                  </option>
+                ))}
               </select>
             </div>
             <div className="space-y-1">
