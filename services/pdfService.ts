@@ -1,209 +1,159 @@
+import { jsPDF } from "jspdf";
 import { Order, PaymentStatus, ProductionBranch } from "../types";
 
-const PRINT_FRAME_ID = "thermal-ticket-print-frame";
-
-const escapeHtml = (value: string | number | null | undefined): string => {
-  return String(value ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-};
+const PRINT_FRAME_ID = "thermal-ticket-pdf-frame";
+let activeBlobUrl: string | null = null;
 
 export const generateTicketPDF = (order: Order) => {
+  // Rollo térmico POS-80C: hoja estándar del driver en Windows = 80 x 297 mm.
+  // Usar 297 mm de alto evita que el visor PDF de Chrome centre verticalmente
+  // un documento de 200 mm dentro de 297 mm (~5 cm en blanco arriba), mientras
+  // que el driver POS-80C corta automáticamente debajo de la última línea impresa.
+  const doc = new jsPDF({
+    orientation: "portrait",
+    unit: "mm",
+    format: [80, 297],
+  });
+
+  doc.setFont("courier", "bold");
+
+  // El cabezal térmico útil de las impresoras POS-80C imprime de 0 a ~71.7 mm
+  // (con ~6 mm de margen físico izquierdo en el papel de 80 mm).
+  // Con margin = 1.5 y width = 65 (x: 1.5..66.5 mm, centro en x = 34 mm),
+  // el contenido queda centrado en el rollo físico y sin recortes a la derecha.
+  let y = 4.5;
+  const margin = 1.5;
+  const width = 65;
+  const centerX = margin + width / 2; // 34 mm
+
+  // --- CABECERA ---
+  doc.setFontSize(10);
+  const headerTitle = doc.splitTextToSize("SISTEMA DE GESTIÓN DE ENTREGAS", width);
+  doc.text(headerTitle, centerX, y, { align: "center" });
+  y += headerTitle.length * 4.5 + 1;
+
+  doc.setFontSize(12);
+  doc.text(`Comanda #: ${order.id}`, centerX, y, { align: "center" });
+  y += 6.5;
+
+  doc.setLineWidth(0.35);
+  doc.line(margin, y, margin + width, y);
+  y += 5;
+
+  // --- DATOS CLIENTE ---
+  doc.setFontSize(10);
+
+  doc.text(`Fecha: ${order.pickupDate}`, margin, y);
+  y += 5;
+  doc.text(`Hora: ${order.pickupTime || "--:--"}`, margin, y);
+  y += 6.5;
+
+  const splitName = doc.splitTextToSize(`Cliente: ${order.customerName}`, width);
+  doc.text(splitName, margin, y);
+  y += splitName.length * 5;
+
+  doc.text(`Tel: ${order.phone}`, margin, y);
+  y += 5;
+
+  if (order.address) {
+    const splitAddress = doc.splitTextToSize(`Dir: ${order.address}`, width);
+    doc.text(splitAddress, margin, y);
+    y += splitAddress.length * 5;
+  }
+
+  doc.text(`Retira: ${order.pickupBranch}`, margin, y);
+  y += 5;
+
   const factoryText =
     order.originBranch === ProductionBranch.SIN_GLUTEN
       ? "*** SIN GLUTEN ***"
       : order.originBranch;
+  doc.text(`Fabrica: ${factoryText}`, margin, y);
+  y += 5;
 
+  doc.line(margin, y, margin + width, y);
+  y += 6;
+
+  // --- DETALLE ---
+  doc.setFontSize(14);
+  doc.text(`TRIPLES: ${order.qtyTriples}`, margin, y);
+  y += 6;
+  doc.text(`SIMPLES: ${order.qtySimples}`, margin, y);
+  y += 6;
+  doc.text(`BULTOS:  ${order.packageCount || 0}`, margin, y);
+  y += 7;
+
+  doc.line(margin, y, margin + width, y);
+  y += 6;
+
+  // --- ESTADO DE PAGO ---
+  doc.setFontSize(10.8);
   let paymentText = "*** FALTA ABONAR ***";
   if (order.paymentStatus === PaymentStatus.PAID) paymentText = "PAGADO TOTAL";
   if (order.paymentStatus === PaymentStatus.PARTIAL) paymentText = "*** CON SEÑA ***";
 
-  const notesText = order.notes?.trim() ? order.notes.trim() : "Ninguna";
-  const printedAt = new Date().toLocaleString("es-AR");
+  doc.text(`ESTADO: ${paymentText}`, margin, y);
+  y += 6;
 
-  // Impresión HTML directa en iframe oculto:
-  // 1. No abre pestañas nuevas (blob:) y es 100% compatible con --kiosk-printing (impresión directa sin diálogo).
-  // 2. Evita que el visor PDF de Chrome centre verticalmente una hoja de 200mm en rollo de 297mm (~5.5cm en blanco arriba).
-  // 3. Ajustado al área imprimible real de impresoras térmicas POS-80C (~72mm útiles, centrado físico en 68mm).
-  const ticketHtml = `<!DOCTYPE html>
-<html lang="es">
-<head>
-  <meta charset="UTF-8" />
-  <title>Ticket #${escapeHtml(order.id)}</title>
-  <style>
-    @page {
-      size: auto;
-      margin: 0mm;
-    }
-    * {
-      box-sizing: border-box;
-      -webkit-print-color-adjust: exact;
-      print-color-adjust: exact;
-    }
-    html, body {
-      margin: 0;
-      padding: 0;
-      width: 68mm;
-      background: #ffffff;
-      color: #000000;
-      font-family: 'Courier New', Courier, monospace;
-      font-weight: 700;
-      line-height: 1.25;
-    }
-    .ticket {
-      width: 68mm;
-      margin: 0;
-      padding: 0.5mm 0.5mm 2mm 0.5mm;
-    }
-    .header {
-      text-align: center;
-      margin-bottom: 2mm;
-    }
-    .title {
-      font-size: 9.5pt;
-      font-weight: 700;
-      letter-spacing: -0.2px;
-      margin: 0;
-      white-space: nowrap;
-    }
-    .comanda {
-      font-size: 12pt;
-      font-weight: 700;
-      margin: 1mm 0 0 0;
-    }
-    .divider {
-      border: 0;
-      border-top: 1.5px solid #000000;
-      margin: 2mm 0;
-    }
-    .section {
-      font-size: 9.8pt;
-    }
-    .row {
-      margin: 0.6mm 0;
-      word-wrap: break-word;
-      overflow-wrap: break-word;
-    }
-    .gap-top {
-      margin-top: 2mm;
-    }
-    .qty-section {
-      font-size: 13.5pt;
-      font-weight: 700;
-      line-height: 1.3;
-    }
-    .qty-row {
-      margin: 0.5mm 0;
-      white-space: pre;
-    }
-    .status {
-      font-size: 10.2pt;
-      font-weight: 700;
-      margin: 0.5mm 0 1.5mm 0;
-      white-space: nowrap;
-    }
-    .notes-label {
-      font-size: 9.8pt;
-      font-weight: 700;
-      margin: 0;
-    }
-    .notes-body {
-      font-size: 9.5pt;
-      font-weight: 400;
-      margin: 0.5mm 0 2mm 0;
-      word-wrap: break-word;
-      overflow-wrap: break-word;
-      white-space: pre-wrap;
-    }
-    .deposit {
-      font-size: 11.5pt;
-      font-weight: 700;
-      margin: 1.5mm 0 3mm 0;
-    }
-    .location-box {
-      border: 2px solid #000000;
-      padding: 1.8mm 1mm;
-      text-align: center;
-      margin: 2mm 0;
-    }
-    .location-label {
-      font-size: 9.5pt;
-      font-weight: 700;
-      margin: 0;
-    }
-    .location-value {
-      font-size: 22pt;
-      font-weight: 700;
-      line-height: 1.1;
-      margin: 1mm 0 0 0;
-      word-wrap: break-word;
-    }
-    .footer {
-      text-align: center;
-      font-size: 8.5pt;
-      font-weight: 400;
-      margin-top: 2mm;
-      line-height: 1.3;
-    }
-  </style>
-</head>
-<body>
-  <div class="ticket">
-    <div class="header">
-      <p class="title">SISTEMA DE GESTIÓN DE ENTREGAS</p>
-      <p class="comanda">Comanda #: ${escapeHtml(order.id)}</p>
-    </div>
+  // --- NOTAS ---
+  doc.setFontSize(10);
+  doc.text("Observaciones:", margin, y);
+  y += 5;
 
-    <hr class="divider" />
+  const notesText = order.notes || "Ninguna";
+  const splitNotes = doc.splitTextToSize(notesText, width);
+  doc.setFont("courier", "normal");
+  doc.text(splitNotes, margin, y);
+  y += splitNotes.length * 5 + 3;
 
-    <div class="section">
-      <div class="row">Fecha: ${escapeHtml(order.pickupDate)}</div>
-      <div class="row">Hora: ${escapeHtml(order.pickupTime || "--:--")}</div>
+  // --- SEÑA ---
+  doc.setFont("courier", "bold");
+  doc.setFontSize(12);
+  doc.text(`Seña: $${order.deposit}`, margin, y);
+  y += 6;
 
-      <div class="row gap-top">Cliente: ${escapeHtml(order.customerName)}</div>
-      <div class="row">Tel: ${escapeHtml(order.phone)}</div>
-      ${order.address ? `<div class="row">Dir: ${escapeHtml(order.address)}</div>` : ""}
-      <div class="row">Retira: ${escapeHtml(order.pickupBranch)}</div>
-      <div class="row">Fabrica: ${escapeHtml(factoryText)}</div>
-    </div>
+  // --- UBICACIÓN (Gigante) ---
+  doc.setLineWidth(0.5);
+  doc.rect(margin, y, width, 20);
 
-    <hr class="divider" />
+  doc.setFontSize(10);
+  doc.text("UBICACIÓN EN FÁBRICA", centerX, y + 5, { align: "center" });
 
-    <div class="qty-section">
-      <div class="qty-row">TRIPLES: ${escapeHtml(order.qtyTriples)}</div>
-      <div class="qty-row">SIMPLES: ${escapeHtml(order.qtySimples)}</div>
-      <div class="qty-row">BULTOS:  ${escapeHtml(order.packageCount || 0)}</div>
-    </div>
+  doc.setFontSize(22);
+  doc.text(order.location || "---", centerX, y + 16, { align: "center" });
+  y += 25;
 
-    <hr class="divider" />
+  // --- PIE ---
+  doc.setFontSize(8.5);
+  doc.setFont("courier", "normal");
+  doc.text("Gracias por su compra", centerX, y, { align: "center" });
+  y += 4;
+  doc.text(new Date().toLocaleString("es-AR"), centerX, y, { align: "center" });
 
-    <div class="status">ESTADO: ${escapeHtml(paymentText)}</div>
+  // En celulares los navegadores no cargan visor PDF dentro de iframes ocultos
+  const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+  if (isMobile) {
+    doc.autoPrint();
+    const mobileUrl = doc.output("bloburl");
+    window.open(mobileUrl, "_blank");
+    return;
+  }
 
-    <p class="notes-label">Observaciones:</p>
-    <div class="notes-body">${escapeHtml(notesText)}</div>
-
-    <div class="deposit">Seña: $${escapeHtml(order.deposit)}</div>
-
-    <div class="location-box">
-      <p class="location-label">UBICACIÓN EN FÁBRICA</p>
-      <p class="location-value">${escapeHtml(order.location || "---")}</p>
-    </div>
-
-    <div class="footer">
-      <div>Gracias por su compra</div>
-      <div>${escapeHtml(printedAt)}</div>
-    </div>
-  </div>
-</body>
-</html>`;
-
+  // En PC: imprimimos el PDF desde un iframe invisible en la misma pestaña
+  // (con dimensiones reales en viewport para que el motor PDF de Chrome cargue a escala 1:1
+  // sin el achicamiento de páginas HTML y sin abrir pestañas nuevas).
+  if (activeBlobUrl) {
+    URL.revokeObjectURL(activeBlobUrl);
+    activeBlobUrl = null;
+  }
   const existingFrame = document.getElementById(PRINT_FRAME_ID);
   if (existingFrame) {
     existingFrame.remove();
   }
+
+  const pdfBlob = doc.output("blob");
+  const pdfUrl = URL.createObjectURL(pdfBlob);
+  activeBlobUrl = pdfUrl;
 
   const iframe = document.createElement("iframe");
   iframe.id = PRINT_FRAME_ID;
@@ -212,43 +162,26 @@ export const generateTicketPDF = (order: Order) => {
     position: "fixed",
     right: "0",
     bottom: "0",
-    width: "0",
-    height: "0",
+    width: "300px",
+    height: "400px",
     border: "0",
     opacity: "0",
     pointerEvents: "none",
+    zIndex: "-1",
   });
 
-  document.body.appendChild(iframe);
-
-  const frameWindow = iframe.contentWindow;
-  const frameDoc = iframe.contentDocument || frameWindow?.document;
-
-  if (!frameWindow || !frameDoc) {
-    return;
-  }
-
-  let printed = false;
-  const triggerPrint = () => {
-    if (printed) return;
-    printed = true;
-    try {
-      frameWindow.focus();
-      frameWindow.print();
-    } catch (err) {
-      console.error("Error al imprimir el ticket:", err);
-    }
-  };
-
   iframe.onload = () => {
-    setTimeout(triggerPrint, 25);
+    setTimeout(() => {
+      try {
+        iframe.contentWindow?.focus();
+        iframe.contentWindow?.print();
+      } catch (err) {
+        console.error("Error al imprimir PDF en iframe, abriendo respaldo:", err);
+        window.open(pdfUrl, "_blank");
+      }
+    }, 400);
   };
 
-  frameDoc.open();
-  frameDoc.write(ticketHtml);
-  frameDoc.close();
-
-  if (frameDoc.readyState === "complete") {
-    setTimeout(triggerPrint, 25);
-  }
+  iframe.src = pdfUrl;
+  document.body.appendChild(iframe);
 };
