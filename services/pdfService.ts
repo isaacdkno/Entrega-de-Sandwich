@@ -1,7 +1,6 @@
 import { jsPDF } from "jspdf";
 import { Order, PaymentStatus, ProductionBranch } from "../types";
 
-const PRINT_FRAME_ID = "thermal-ticket-pdf-frame";
 let activeBlobUrl: string | null = null;
 
 export const generateTicketPDF = (order: Order) => {
@@ -130,58 +129,31 @@ export const generateTicketPDF = (order: Order) => {
   y += 4;
   doc.text(new Date().toLocaleString("es-AR"), centerX, y, { align: "center" });
 
-  // En celulares los navegadores no cargan visor PDF dentro de iframes ocultos
-  const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-  if (isMobile) {
-    doc.autoPrint();
-    const mobileUrl = doc.output("bloburl");
-    window.open(mobileUrl, "_blank");
-    return;
-  }
+  // Imprimir usando el visor PDF completo de Chrome (evita el recorte 300x400 del iframe).
+  // Con --kiosk-printing (acceso directo), autoPrint imprime directo sin diálogo.
+  doc.autoPrint();
 
-  // En PC: imprimimos el PDF desde un iframe invisible en la misma pestaña
-  // (con dimensiones reales en viewport para que el motor PDF de Chrome cargue a escala 1:1
-  // sin el achicamiento de páginas HTML y sin abrir pestañas nuevas).
   if (activeBlobUrl) {
     URL.revokeObjectURL(activeBlobUrl);
     activeBlobUrl = null;
-  }
-  const existingFrame = document.getElementById(PRINT_FRAME_ID);
-  if (existingFrame) {
-    existingFrame.remove();
   }
 
   const pdfBlob = doc.output("blob");
   const pdfUrl = URL.createObjectURL(pdfBlob);
   activeBlobUrl = pdfUrl;
 
-  const iframe = document.createElement("iframe");
-  iframe.id = PRINT_FRAME_ID;
-  iframe.setAttribute("aria-hidden", "true");
-  Object.assign(iframe.style, {
-    position: "fixed",
-    right: "0",
-    bottom: "0",
-    width: "300px",
-    height: "400px",
-    border: "0",
-    opacity: "0",
-    pointerEvents: "none",
-    zIndex: "-1",
-  });
-
-  iframe.onload = () => {
-    setTimeout(() => {
-      try {
-        iframe.contentWindow?.focus();
-        iframe.contentWindow?.print();
-      } catch (err) {
-        console.error("Error al imprimir PDF en iframe, abriendo respaldo:", err);
-        window.open(pdfUrl, "_blank");
-      }
-    }, 400);
-  };
-
-  iframe.src = pdfUrl;
-  document.body.appendChild(iframe);
+  const printWin = window.open(pdfUrl, "ticket_print_tab");
+  if (printWin) {
+    try {
+      printWin.addEventListener("afterprint", () => {
+        try {
+          printWin.close();
+        } catch {
+          // Ignorar si el navegador bloquea el cierre automático
+        }
+      });
+    } catch {
+      // Ignorar si el visor PDF aísla el contexto de eventos
+    }
+  }
 };
